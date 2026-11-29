@@ -24,7 +24,8 @@ class TradeBot:
 
     STOP_LOSS_THRESHOLD = 0.75
     ROUNDTRIP_THRESHOLD = 0.75
-    BREAK_EVEN_THRESHOLD = 0.05
+    BREAK_EVEN_THRESHOLD = 0.04
+    NOSEDIVE_THRESHOLD = 0.45
 
     def __init__(self, session):
         self.session = session
@@ -38,58 +39,128 @@ class TradeBot:
         self.finalised_order_ids = []
         self.live_prices = {}
 
-        self.roundtrip_last_check = {}
+        self.fail_safe_last_check = {}
 
         self.live_order_queue = queue.Queue(maxsize=1)
         self.incoming_trade_queue = queue.Queue(maxsize=1)
         self.bot_shutdown = threading.Event()
 
-    def check_roundtrip(self, symbol, open_time, stop_loss, break_even_price,
-                        entry_price, side):
+    def check_fail_safes(self, position):
 
-        if time.time() - self.roundtrip_last_check.get(symbol, 0) < 10:
+        symbol = position["symbol"]
+
+        if time.time() - self.fail_safe_last_check.get(symbol, 0) < 15:
             return False
 
         end_time = get_current_time(self.session)
-        data = get_past_low_high_prices(self.session, symbol,
-                                        TradeBot.INTERVAL, open_time, end_time)
 
-        self.roundtrip_last_check[symbol] = time.time()
+        timestamps = {
+            "roundtrip": position["roundtrip_timestamp"],
+            "nosedive": position["nosedive_timestamp"]
+        }
 
-        if data is None:
-            return False
+        data = {}
 
-        lowest_price = data["lowest_price"]
-        highest_price = data["highest_price"]
-        lowest_timestamp = data["lowest_timestamp"]
-        highest_timestamp = data["highest_timestamp"]
+        for check_type, start_time in timestamps.items():
+            data[check_type] = get_past_low_high_prices(
+                self.session, symbol, TradeBot.INTERVAL, start_time, end_time)
+            time.sleep(0.5)
+
+        self.fail_safe_last_check[symbol] = time.time()
+
+        roundtrip_data = data["roundtrip"]
+        nosedive_data = data["nosedive"]
+
+        if roundtrip_data is not None:
+            roundtripped = self.check_roundtrip(
+                position, roundtrip_data["lowest_price"],
+                roundtrip_data["highest_price"],
+                roundtrip_data["lowest_timestamp"],
+                roundtrip_data["highest_timestamp"])
+
+        if nosedive_data is not None:
+            nosedived = self.check_nosedive(position,
+                                            nosedive_data["lowest_price"],
+                                            nosedive_data["highest_price"],
+                                            nosedive_data["lowest_timestamp"],
+                                            nosedive_data["highest_timestamp"])
+
+        if roundtripped:
+            print(f"Roundtrip has been detected on {symbol}!")
+        if nosedived:
+            print(f"Nosedive has been detected on {symbol}!")
+
+        return roundtripped or nosedived
+
+    def check_roundtrip(self, position, lowest_price, highest_price,
+                        lowest_timestamp, highest_timestamp):
+
+        side = position["side"]
+        stop_loss = position["stop_loss"]
+        break_even_price = position["break_even_price"]
+        entry_price = position["entry_price"]
+        roundtripped_midway = position["roundtripped_midway"]
 
         if side == "Buy":
+            if roundtripped_midway:
+                return lowest_price <= roundtrip_threshold_interpolation(
+                    break_even_price, stop_loss, TradeBot.BREAK_EVEN_THRESHOLD)
+            else:
+                tp_threshold = highest_price >= roundtrip_threshold_interpolation(
+                    entry_price, stop_loss, TradeBot.ROUNDTRIP_THRESHOLD)
 
-            tp_threshold = highest_price >= take_profit_interpolation(
-                entry_price, stop_loss, TradeBot.ROUNDTRIP_THRESHOLD)
-
-            break_even_threshold = lowest_price <= break_even_interpolation(
-                break_even_price, stop_loss, TradeBot.BREAK_EVEN_THRESHOLD)
-
-            chronological = highest_timestamp < lowest_timestamp
+                if tp_threshold:
+                    position["roundtrip_timestamp"] = highest_timestamp
+                    position["roundtripped_midway"] = True
 
         elif side == "Sell":
+            if position["roundtripped_midway"]:
+                return highest_price >= roundtrip_threshold_interpolation(
+                    break_even_price, stop_loss, TradeBot.BREAK_EVEN_THRESHOLD)
+            else:
+                tp_threshold = lowest_price <= roundtrip_threshold_interpolation(
+                    entry_price, stop_loss, TradeBot.ROUNDTRIP_THRESHOLD)
 
-            tp_threshold = lowest_price <= take_profit_interpolation(
-                entry_price, stop_loss, TradeBot.ROUNDTRIP_THRESHOLD)
+                if tp_threshold:
+                    position["roundtrip_timestamp"] = lowest_timestamp
+                    position["roundtripped_midway"] = True
 
-            break_even_threshold = highest_price >= break_even_interpolation(
-                break_even_price, stop_loss, TradeBot.BREAK_EVEN_THRESHOLD)
+        return False
 
-            chronological = lowest_timestamp < highest_timestamp
+    def check_nosedive(self, position, lowest_price, highest_price,
+                       lowest_timestamp, highest_timestamp):
 
-        if (tp_threshold and break_even_threshold and chronological):
-            print(f"Roundtrip has been detected on {symbol} ")
+        side = position["side"]
+        stop_loss = position["stop_loss"]
+        break_even_price = position["break_even_price"]
+        entry_price = position["entry_price"]
+        nosedived_midway = position["nosedived_midway"]
 
-        time.sleep(0.2)
+        if side == "Buy":
+            if nosedived_midway:
+                return highest_price >= nosedive_threshold_interpolation(
+                    break_even_price, stop_loss, TradeBot.BREAK_EVEN_THRESHOLD)
+            else:
+                nd_threshold = lowest_price <= nosedive_threshold_interpolation(
+                    entry_price, stop_loss, TradeBot.ROUNDTRIP_THRESHOLD)
 
-        return tp_threshold and break_even_threshold and chronological
+                if nd_threshold:
+                    position["nosedive_timestamp"] = lowest_timestamp
+                    position["nosedived_midway"] = True
+
+        elif side == "Sell":
+            if nosedived_midway:
+                return lowest_price <= nosedive_threshold_interpolation(
+                    entry_price, stop_loss, TradeBot.BREAK_EVEN_THRESHOLD)
+            else:
+                nd_threshold = highest_price >= nosedive_threshold_interpolation(
+                    entry_price, stop_loss, TradeBot.ROUNDTRIP_THRESHOLD)
+
+                if nd_threshold:
+                    position["nosedive_timestamp"] = highest_timestamp
+                    position["nosedived_midway"] = True
+
+        return False
 
     def analyse_position(self):
 
@@ -97,10 +168,7 @@ class TradeBot:
             return
 
         for position in self.current_positions:
-            position["roundtripped"] = self.check_roundtrip(
-                position["symbol"], position["timestamp"],
-                position["stop_loss"], position["break_even_price"],
-                position["entry_price"], position["side"])
+            position["roundtripped"] = self.check_fail_safes(position)
 
     def check_account_eligibility(self, reverse=False):
         balance = float(get_balance(self.session)["wallet_balance"])
@@ -286,11 +354,8 @@ class TradeBot:
                             self.bot = State.CLOSING
                             continue
                         else:
-                            position["roundtripped"] = self.check_roundtrip(
-                                position["symbol"], position["timestamp"],
-                                position["stop_loss"],
-                                position["break_even_price"],
-                                position["entry_price"], position["side"])
+                            position["roundtripped"] = self.check_fail_safes(
+                                position)
                             continue
 
                 case State.REVERSING:
@@ -430,7 +495,7 @@ class TradeBot:
 # Opened order ids is returned, self.live_order_queue.put(("OPENED", opened_orders_ids)) is blocked and cannot execute as queue is full
 # Queue unblocks when self.live_order_queue.get() is executed, and self.live_order_queue.put(("OPENED", opened_orders_ids)) will execute
 
-#check_roundtrip()
+#check_fail_safes()
 # Roundtrip - The coin has already rose to near its TP (>75%) but didn't actually hit the TP and has gone back down to entry price.
 # Solution: Check current price. If below entry price and currently falling, sell now. If below entry price and rising, wait and sell at first fall.
 # If above entry price, if falling, sell. If rising, wait until TP or sell at next fall.

@@ -1,11 +1,9 @@
-def take_profit_interpolation(entry_price, stop_loss, roundtrip_threshold):
-    return entry_price + (entry_price - stop_loss) * roundtrip_threshold
+def roundtrip_threshold_interpolation(entry_price, stop_loss, threshold):
+    return entry_price + (entry_price - stop_loss) * threshold
 
 
-def break_even_interpolation(break_even_price, stop_loss,
-                             break_even_threshold):
-    return break_even_price + (break_even_price -
-                               stop_loss) * break_even_threshold
+def nosedive_threshold_interpolation(entry_price, stop_loss, threshold):
+    return entry_price - (entry_price - stop_loss) * threshold
 
 
 def price_percentage(current_price, target_price):

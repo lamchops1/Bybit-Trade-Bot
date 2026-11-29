@@ -65,10 +65,20 @@ def get_positions(session):
                 float(position["stopLoss"]),
                 "liquidation_price":
                 position["liqPrice"],
+                "timestamp":
+                int(position["openTime"]),
+                "roundtripped_midway":
+                False,
                 "roundtripped":
                 False,
-                "timestamp":
-                int(position["openTime"])
+                "roundtrip_timestamp":
+                int(position["openTime"]),
+                "nosedived_midway":
+                False,
+                "nosedived":
+                False,
+                "nosedive_timestamp":
+                int(position["openTime"]),
             })
 
         return open_positions
