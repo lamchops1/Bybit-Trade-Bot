@@ -383,7 +383,7 @@ def get_execution_overview(session, order_id, order_status, balance, positions,
 
     try:
 
-        if order_status == "CLOSE" or order_status == "ROUNDTRIP CLOSE":
+        if order_status == "CLOSE" or order_status == "FAILSAFE CLOSE":
 
             response = session.get_order_history(category="linear",
                                                  orderId=order_id)
@@ -515,6 +515,13 @@ def get_execution_overview(session, order_id, order_status, balance, positions,
         raise RuntimeError(f"Failed to obtain position summary : {e}") from e
 
 
+failsafes = {}
+
+
+def store_live_failsafes(symbol, type, percentage):
+    failsafes.setdefault(symbol, {})[type] = percentage
+
+
 def get_live_summary(session):
 
     try:
@@ -557,6 +564,8 @@ def get_live_summary(session):
             stop_loss = float(position["stopLoss"])
             qty = float(position["size"])
             buy_price = float(position["avgPrice"])
+            roundtrip = failsafes.get(symbol, {}).get("Roundtrip", 0)
+            nosedive = failsafes.get(symbol, {}).get("Nosedive", 0)
 
             live_profit = round(unrealised_profit + realised_profit, 3)
             live_rtr = round(
@@ -568,14 +577,18 @@ def get_live_summary(session):
                 summary.append(f"💰 Coin: {symbol}\n"
                                f"💳 Money Spent: ${funds} USD\n"
                                f"📈 Live Profit: ${live_profit} USD\n"
-                               f"🚀 Live RTR: {live_rtr}x\n\n")
+                               f"🚀 Live RTR: {live_rtr}x\n"
+                               f"⭕ Live Roundtrip: {roundtrip}%\n"
+                               f"👃 Live Nosedive: {nosedive}%\n\n")
             else:
                 funds = round((qty * buy_price) / (1.0 * leverage), 3)
 
                 summary.append(f"💰 Coin: {symbol}\n"
                                f"💳 Money Spent: ${funds} USD\n"
                                f"📈 Live Profit: ${live_profit} USD\n"
-                               f"🚀 Live RTR: {live_rtr}x\n\n")
+                               f"🚀 Live RTR: {live_rtr}x\n"
+                               f"⭕ Live Roundtrip: {roundtrip}%\n"
+                               f"👃 Live Nosedive: {nosedive}%\n\n")
 
         return "".join(summary)
 
