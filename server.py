@@ -43,7 +43,7 @@ def webhook():
 
     side = data.get("action")
     signal = data.get("signal")
-    symbol = data.get("symbol")
+    symbol = data.get("symbol").removesuffix(".P")
     timeframe = data.get("timeframe")
     trendline = data.get("trendline")
     support = data.get("support")

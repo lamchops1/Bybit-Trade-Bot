@@ -168,7 +168,7 @@ class TradeBot:
             return
 
         for position in self.current_positions:
-            position["roundtripped"] = self.check_fail_safes(position)
+            position["finished"] = self.check_fail_safes(position)
 
     def check_account_eligibility(self, reverse=False):
         balance = float(get_balance(self.session)["wallet_balance"])
@@ -350,11 +350,11 @@ class TradeBot:
                     if not self.current_positions:
                         continue
                     for position in self.current_positions:
-                        if position["roundtripped"]:
+                        if position["finished"]:
                             self.bot = State.CLOSING
                             continue
                         else:
-                            position["roundtripped"] = self.check_fail_safes(
+                            position["finished"] = self.check_fail_safes(
                                 position)
                             continue
 
@@ -418,7 +418,7 @@ class TradeBot:
 
                 case State.CLOSING:
                     for position in self.current_positions:
-                        if position["roundtripped"]:
+                        if position["finished"]:
                             self.finalised_order_ids.append(
                                 (close_position(self.session,
                                                 position["symbol"],
@@ -426,7 +426,7 @@ class TradeBot:
                                                 position["size"],
                                                 position_idx=0),
                                  "ROUNDTRIP CLOSE"))
-                            position["roundtripped"] = False
+                            position["finished"] = False
                             print(f"\nProcessing a close position!\n"
                                   f"Symbol: {position['symbol']}\n"
                                   f"Side: {position['side']}\n"

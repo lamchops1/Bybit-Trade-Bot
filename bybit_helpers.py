@@ -67,15 +67,13 @@ def get_positions(session):
                 position["liqPrice"],
                 "timestamp":
                 int(position["openTime"]),
-                "roundtripped_midway":
+                "finished":
                 False,
-                "roundtripped":
+                "roundtripped_midway":
                 False,
                 "roundtrip_timestamp":
                 int(position["openTime"]),
                 "nosedived_midway":
-                False,
-                "nosedived":
                 False,
                 "nosedive_timestamp":
                 int(position["openTime"]),
