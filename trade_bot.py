@@ -24,7 +24,7 @@ class TradeBot:
 
     STOP_LOSS_THRESHOLD = 0.75
     ROUNDTRIP_THRESHOLD = 0.75
-    BREAK_EVEN_THRESHOLD = 0.04
+    BREAK_EVEN_THRESHOLD = 0.01
     NOSEDIVE_THRESHOLD = 0.45
 
     def __init__(self, session):
@@ -72,25 +72,20 @@ class TradeBot:
         nosedive_data = data["nosedive"]
 
         if roundtrip_data is not None:
-            roundtripped = self.check_roundtrip(
-                position, roundtrip_data["lowest_price"],
-                roundtrip_data["highest_price"],
-                roundtrip_data["lowest_timestamp"],
-                roundtrip_data["highest_timestamp"])
+            if self.check_roundtrip(position, roundtrip_data["lowest_price"],
+                                    roundtrip_data["highest_price"],
+                                    roundtrip_data["lowest_timestamp"],
+                                    roundtrip_data["highest_timestamp"]):
+                print(f"Roundtrip has been detected on {symbol}!")
+                return True
 
         if nosedive_data is not None:
-            nosedived = self.check_nosedive(position,
-                                            nosedive_data["lowest_price"],
-                                            nosedive_data["highest_price"],
-                                            nosedive_data["lowest_timestamp"],
-                                            nosedive_data["highest_timestamp"])
-
-        if roundtripped:
-            print(f"Roundtrip has been detected on {symbol}!")
-        if nosedived:
-            print(f"Nosedive has been detected on {symbol}!")
-
-        return roundtripped or nosedived
+            if self.check_nosedive(position, nosedive_data["lowest_price"],
+                                   nosedive_data["highest_price"],
+                                   nosedive_data["lowest_timestamp"],
+                                   nosedive_data["highest_timestamp"]):
+                print(f"Nosedive has been detected on {symbol}!")
+                return True
 
     def check_roundtrip(self, position, lowest_price, highest_price,
                         lowest_timestamp, highest_timestamp):
@@ -106,57 +101,76 @@ class TradeBot:
         entry_price = position["entry_price"]
         roundtripped_midway = position["roundtripped_midway"]
 
-        if side == "Buy":
-            if roundtripped_midway:
-                be_threshold = roundtrip_threshold_interpolation(
-                    break_even_price, stop_loss, TradeBot.BREAK_EVEN_THRESHOLD)
+        be_threshold = roundtrip_threshold_interpolation(
+            break_even_price, stop_loss, TradeBot.BREAK_EVEN_THRESHOLD)
 
-                percentage = int(
-                    max(50, min((be_threshold / live_price) * 100, 100)))
-                store_live_failsafes(symbol, "Roundtrip", percentage)
+        tp_threshold = roundtrip_threshold_interpolation(
+            entry_price, stop_loss, TradeBot.ROUNDTRIP_THRESHOLD)
 
-                return lowest_price <= be_threshold
+        is_buy = side == "Buy"
 
+        if roundtripped_midway:
+
+            if is_buy:
+                percentage = min((
+                    50 + 0.5 *
+                    distance_percentage(tp_threshold, live_price, be_threshold)
+                    if live_price < tp_threshold else 50), 100)
+
+                failed = lowest_price <= be_threshold
             else:
-                tp_threshold = roundtrip_threshold_interpolation(
-                    entry_price, stop_loss, TradeBot.ROUNDTRIP_THRESHOLD)
+                percentage = min((
+                    50 + 0.5 *
+                    distance_percentage(tp_threshold, live_price, be_threshold)
+                    if live_price > tp_threshold else 50), 100)
 
-                percentage = int(
-                    max(0, min((live_price / tp_threshold) * 50, 50)))
-                store_live_failsafes(symbol, "Roundtrip", percentage)
+                failed = highest_price >= be_threshold
 
-                roundtrip_midway = highest_price >= tp_threshold
+            store_live_failsafes(symbol, "Roundtrip", percentage)
 
-                if roundtrip_midway:
+            # print(f"Roundtrip liveprice: {live_price}, "
+            #       f"break even threshold: {be_threshold}")
+            print(f"Roundtrip for {symbol} is {percentage}%")
+
+            return failed
+
+        else:
+
+            if is_buy:
+                percentage = (
+                    0.5 *
+                    distance_percentage(entry_price, live_price, tp_threshold)
+                    if live_price > entry_price else 0)
+
+                roundtrip_midway_flagged = highest_price >= tp_threshold
+
+                if roundtrip_midway_flagged:
                     position["roundtrip_timestamp"] = highest_timestamp
                     position["roundtripped_midway"] = True
+                    percentage = 50
+                    print(f"Roundtrip for {symbol} has reached halfway!")
 
-        elif side == "Sell":
-            if position["roundtripped_midway"]:
-                be_threshold = roundtrip_threshold_interpolation(
-                    break_even_price, stop_loss, TradeBot.BREAK_EVEN_THRESHOLD)
-
-                percentage = int(
-                    min(50, min((live_price / be_threshold) * 100, 100)))
-                store_live_failsafes(symbol, "Roundtrip", percentage)
-
-                return highest_price >= roundtrip_threshold_interpolation(
-                    break_even_price, stop_loss, TradeBot.BREAK_EVEN_THRESHOLD)
             else:
-                tp_threshold = roundtrip_threshold_interpolation(
-                    entry_price, stop_loss, TradeBot.ROUNDTRIP_THRESHOLD)
+                percentage = (
+                    0.5 *
+                    distance_percentage(entry_price, live_price, tp_threshold)
+                    if live_price < entry_price else 0)
 
-                percentage = int(
-                    max(0, min((tp_threshold / live_price) * 50, 50)))
-                store_live_failsafes(symbol, "Roundtrip", percentage)
+                roundtrip_midway_flagged = lowest_price <= tp_threshold
 
-                roundtrip_midway = lowest_price <= tp_threshold
-
-                if tp_threshold:
+                if roundtrip_midway_flagged:
                     position["roundtrip_timestamp"] = lowest_timestamp
                     position["roundtripped_midway"] = True
+                    percentage = 50
+                    print(f"Roundtrip for {symbol} has reached halfway!")
 
-        return False
+            store_live_failsafes(symbol, "Roundtrip", percentage)
+
+            # print(f"Roundtrip liveprice: {live_price}, "
+            #       f"take profit threshold: {tp_threshold}")
+            print(f"Roundtrip for {symbol} is {percentage}%")
+
+            return False
 
     def check_nosedive(self, position, lowest_price, highest_price,
                        lowest_timestamp, highest_timestamp):
@@ -165,65 +179,80 @@ class TradeBot:
         if symbol not in self.live_prices:
             return False
 
-        live_price = self.live_prices[position["symbol"]]["mark_price"]
+        live_price = self.live_prices[symbol]["mark_price"]
         side = position["side"]
+
         stop_loss = position["stop_loss"]
-        break_even_price = position["break_even_price"]
         entry_price = position["entry_price"]
+
         nosedived_midway = position["nosedived_midway"]
 
-        if side == "Buy":
+        is_buy = side == "Buy"
 
-            if nosedived_midway:
-                be_threshold = nosedive_threshold_interpolation(
-                    break_even_price, stop_loss, TradeBot.BREAK_EVEN_THRESHOLD)
+        be_threshold = nosedive_threshold_interpolation(
+            entry_price, stop_loss, TradeBot.BREAK_EVEN_THRESHOLD)
 
-                percentage = int(
-                    min(50, max((live_price / be_threshold) * 100, 100)))
-                store_live_failsafes(symbol, "Nosedive", percentage)
+        nd_threshold = nosedive_threshold_interpolation(
+            entry_price, stop_loss, TradeBot.NOSEDIVE_THRESHOLD)
 
-                return highest_price >= be_threshold
+        if nosedived_midway:
+            if is_buy:
+                percentage = min((
+                    50 + 0.5 *
+                    distance_percentage(nd_threshold, live_price, be_threshold)
+                    if live_price > nd_threshold else 50), 100)
 
+                failed = highest_price >= be_threshold
             else:
-                nd_threshold = nosedive_threshold_interpolation(
-                    entry_price, stop_loss, TradeBot.NOSEDIVE_THRESHOLD)
+                percentage = min((
+                    50 + 0.5 *
+                    distance_percentage(nd_threshold, live_price, be_threshold)
+                    if live_price < nd_threshold else 50), 100)
 
-                percentage = int(
-                    max(0, min((nd_threshold / live_price) * 50, 50)))
-                store_live_failsafes(symbol, "Nosedive", percentage)
+                failed = lowest_price <= be_threshold
+
+            store_live_failsafes(symbol, "Nosedive", percentage)
+
+            print(f"Nosedive for {symbol} is {percentage}%")
+
+            return failed
+
+        else:
+            if is_buy:
+                percentage = (
+                    0.5 *
+                    distance_percentage(entry_price, live_price, nd_threshold)
+                    if live_price < entry_price else 0)
 
                 nosedive_midway_flagged = lowest_price <= nd_threshold
 
                 if nosedive_midway_flagged:
                     position["nosedive_timestamp"] = lowest_timestamp
                     position["nosedived_midway"] = True
+                    percentage = 50
+                    print(f"Nosedive for {symbol} has reached halfway!")
 
-        elif side == "Sell":
-
-            if nosedived_midway:
-                be_threshold = nosedive_threshold_interpolation(
-                    entry_price, stop_loss, TradeBot.BREAK_EVEN_THRESHOLD)
-
-                percentage = int(
-                    min(50, max((be_threshold / live_price) * 100, 100)))
-                store_live_failsafes(symbol, "Nosedive", percentage)
-
-                return lowest_price <= be_threshold
             else:
-                nd_threshold = nosedive_threshold_interpolation(
-                    entry_price, stop_loss, TradeBot.NOSEDIVE_THRESHOLD)
-
-                percentage = int(
-                    max(0, min((live_price / nd_threshold) * 50, 50)))
-                store_live_failsafes(symbol, "Nosedive", percentage)
+                percentage = (
+                    0.5 *
+                    distance_percentage(entry_price, live_price, nd_threshold)
+                    if live_price > entry_price else 0)
 
                 nosedive_midway_flagged = highest_price >= nd_threshold
 
                 if nosedive_midway_flagged:
                     position["nosedive_timestamp"] = highest_timestamp
                     position["nosedived_midway"] = True
+                    percentage = 50
+                    print(f"Nosedive for {symbol} has reached halfway!")
 
-        return False
+            store_live_failsafes(symbol, "Nosedive", percentage)
+
+            # print(f"Nosedive liveprice: {live_price}, "
+            #       f"nosedive threshold: {nd_threshold}")
+            print(f"Nosedive for {symbol} is {percentage}%")
+
+            return False
 
     def analyse_position(self):
 
@@ -231,7 +260,7 @@ class TradeBot:
             return
 
         for position in self.current_positions:
-            position["finished"] = self.check_fail_safes(position)
+            position["failed"] = self.check_fail_safes(position)
 
     def check_account_eligibility(self, reverse=False):
         balance = float(get_balance(self.session)["wallet_balance"])
@@ -381,6 +410,27 @@ class TradeBot:
             report_online("Position Manager")
             time.sleep(0.1)
 
+    def validate_stop_loss(self):
+
+        stop_loss_modified = False
+
+        for position in self.current_positions:
+            ok_stop_loss_long = position["side"] == "Buy" and position[
+                "stop_loss"] > position["liquidation_price"]
+            ok_stop_loss_short = position["side"] == "Sell " and position[
+                "stop_loss"] < position["liquidation_price"]
+
+            if ok_stop_loss_long or ok_stop_loss_short:
+                continue
+            else:
+                modify_stop_loss(self.session, position["symbol"],
+                                 position["liquidation_price"],
+                                 position["entry_price"])
+                stop_loss_modified = True
+                time.sleep(1)
+
+        return stop_loss_modified
+
     def run(self):
         self.run_bot_thread = threading.Thread(target=self.run_bot,
                                                daemon=True)
@@ -415,11 +465,11 @@ class TradeBot:
                     if not self.current_positions:
                         continue
                     for position in self.current_positions:
-                        if position["finished"]:
+                        if position["failed"] and not position["closed"]:
                             self.bot = State.CLOSING
                             continue
                         else:
-                            position["finished"] = self.check_fail_safes(
+                            position["failed"] = self.check_fail_safes(
                                 position)
                             continue
 
@@ -483,7 +533,7 @@ class TradeBot:
 
                 case State.CLOSING:
                     for position in self.current_positions:
-                        if position["finished"]:
+                        if position["failed"]:
                             self.finalised_order_ids.append(
                                 (close_position(self.session,
                                                 position["symbol"],
@@ -491,7 +541,8 @@ class TradeBot:
                                                 position["size"],
                                                 position_idx=0),
                                  "FAILSAFE CLOSE"))
-                            position["finished"] = False
+                            position["failed"] = False
+                            position["closed"] = True
                             print(f"\nProcessing a close position!\n"
                                   f"Symbol: {position['symbol']}\n"
                                   f"Side: {position['side']}\n"
@@ -502,6 +553,8 @@ class TradeBot:
                 case State.EVALUATING:
                     self.balance = get_balance(self.session)
                     self.current_positions = get_positions(self.session)
+                    if self.validate_stop_loss():
+                        self.current_positions = get_positions(self.session)
                     self.analyse_position()
                     self.bot = State.LOGGING
                     continue
@@ -541,11 +594,11 @@ class TradeBot:
 # If coin is falling after buy and exceeds 40% of 1.0 rtr then starts rising, close trade if break even price is hit
 
 # QUEUE:
-# self.live_order_queue.put(order) adds a task and increments unfinished_tasks.
-# self.live_order_queue.join() blocks if unfinished_tasks > 0.
+# self.live_order_queue.put(order) adds a task and increments unfailed_tasks.
+# self.live_order_queue.join() blocks if unfailed_tasks > 0.
 # self.live_order_queue.get() retrieves the task but does not unblock join().
-# self.live_order_queue.task_done() decrements unfinished_tasks
-# When unfinished_tasks == 0, join() unblocks.
+# self.live_order_queue.task_done() decrements unfailed_tasks
+# When unfailed_tasks == 0, join() unblocks.
 
 # receiver()
 # Step 1: Alert A arrives:            signal_queue = [A]        incoming_trade_queue = []
@@ -569,8 +622,8 @@ class TradeBot:
 # Closed/Opened order ids is returned, self.live_order_queue.put(("CLOSED", closed_orders_ids)) is executed and fills the queue
 # self.live_order_queue.join() blocks any further future execution until task in queue is done with task_done()
 
-# .join() is blocked when the queue has an unfinished task
-# .join() is unblocked when the queue task is finished from when .task_done() is executed
+# .join() is blocked when the queue has an unfailed task
+# .join() is unblocked when the queue task is failed from when .task_done() is executed
 #
 # Maker fee (non-vip) 0.02% of total position
 # Taker fee (non-vip) 0.0055% of total position

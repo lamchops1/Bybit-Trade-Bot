@@ -67,7 +67,9 @@ def get_positions(session):
                 position["liqPrice"],
                 "timestamp":
                 int(position["openTime"]),
-                "finished":
+                "closed":
+                False,
+                "failed":
                 False,
                 "roundtripped_midway":
                 False,
@@ -101,7 +103,9 @@ def get_price(session, symbol):
         }
 
     except Exception as e:
-        raise RuntimeError(f"Failed to retrieve price of {symbol}: {e}") from e
+        print(f"Failed to retrieve price of {symbol}: {e}")
+        time.sleep(2)
+        return
 
 
 def get_current_time(session):
@@ -154,18 +158,22 @@ def get_past_low_high_prices(session, symbol, interval, start_time, end_time):
             f"Failed to retrieve past prices of {symbol}: {e}") from e
 
 
-def get_executions(session, symbol):
+def modify_stop_loss(session, symbol, liquidation_price, entry_price):
     try:
-        response = session.get_executions(category="linear",
-                                          symbol=symbol,
-                                          limit=50)
+        stop_loss = liquidation_price + (entry_price -
+                                         liquidation_price) * 0.03
+        response = session.set_trading_stop(category="linear",
+                                            symbol=symbol,
+                                            tpslMode="Full",
+                                            positionIdx=0,
+                                            stopLoss=str(stop_loss))
         if response["retCode"] != 0:
             raise RuntimeError(response)
         return response
 
     except Exception as e:
         raise RuntimeError(
-            f"Failed to retrieve closed positions of {symbol}: {e}") from e
+            f"Failed to modify the stop loss of {symbol}: {e}") from e
 
 
 def check_autoclosed_order_id(session, positions, max_positions):
