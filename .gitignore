@@ -1,5 +1,6 @@
 .env
 pinescript.txt
+pinescript_custom.txt
 __pycache__/
 */pyc
 .vscode/

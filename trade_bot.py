@@ -426,9 +426,6 @@ class TradeBot:
 
         for position in self.current_positions:
             symbol = position["symbol"]
-            side = position["side"]
-            stop_loss = position["stop_loss"]
-            liquidation = position["liquidation_price"]
 
             ok_stop_loss_long = position["side"] == "Buy" and position[
                 "stop_loss"] > position["liquidation_price"]
