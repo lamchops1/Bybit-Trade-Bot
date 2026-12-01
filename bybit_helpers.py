@@ -64,7 +64,7 @@ def get_positions(session):
                 "stop_loss":
                 float(position["stopLoss"]),
                 "liquidation_price":
-                position["liqPrice"],
+                float(position["liqPrice"]),
                 "timestamp":
                 int(position["openTime"]),
                 "closed":
@@ -154,14 +154,18 @@ def get_past_low_high_prices(session, symbol, interval, start_time, end_time):
         }
 
     except Exception as e:
-        raise RuntimeError(
-            f"Failed to retrieve past prices of {symbol}: {e}") from e
+        print(f"Skipping! Failed to retrieve past prices of {symbol}: {e}")
+        time.sleep(20)
+        return None
 
 
 def modify_stop_loss(session, symbol, liquidation_price, entry_price):
     try:
+        liquidation_price = Decimal(str(liquidation_price))
+        entry_price = Decimal(str(entry_price))
+
         stop_loss = liquidation_price + (entry_price -
-                                         liquidation_price) * 0.03
+                                         liquidation_price) * Decimal("0.03")
         response = session.set_trading_stop(category="linear",
                                             symbol=symbol,
                                             tpslMode="Full",
@@ -527,7 +531,7 @@ failsafes = {}
 
 
 def store_live_failsafes(symbol, type, percentage):
-    failsafes.setdefault(symbol, {})[type] = percentage
+    failsafes.setdefault(symbol, {})[type] = int(percentage)
 
 
 def get_live_summary(session):
@@ -552,7 +556,7 @@ def get_live_summary(session):
 
         positions = response["result"]["list"]
 
-        summary = [f"🤑Live Account Balance: ${account_balance} USD🤑 \n\n"]
+        summary = [f"🤑 Live Balance: ${account_balance} USD 🤑 \n\n"]
 
         for position in positions:
 

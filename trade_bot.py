@@ -130,7 +130,7 @@ class TradeBot:
 
             # print(f"Roundtrip liveprice: {live_price}, "
             #       f"break even threshold: {be_threshold}")
-            print(f"Roundtrip for {symbol} is {percentage}%")
+            print(f"Roundtrip for {symbol} is {round(percentage)}%")
 
             return failed
 
@@ -168,7 +168,7 @@ class TradeBot:
 
             # print(f"Roundtrip liveprice: {live_price}, "
             #       f"take profit threshold: {tp_threshold}")
-            print(f"Roundtrip for {symbol} is {percentage}%")
+            print(f"Roundtrip for {symbol} is {round(percentage)}%")
 
             return False
 
@@ -213,7 +213,7 @@ class TradeBot:
 
             store_live_failsafes(symbol, "Nosedive", percentage)
 
-            print(f"Nosedive for {symbol} is {percentage}%")
+            print(f"Nosedive for {symbol} is {round(percentage)}%")
 
             return failed
 
@@ -250,7 +250,7 @@ class TradeBot:
 
             # print(f"Nosedive liveprice: {live_price}, "
             #       f"nosedive threshold: {nd_threshold}")
-            print(f"Nosedive for {symbol} is {percentage}%")
+            print(f"Nosedive for {symbol} is {round(percentage)}%")
 
             return False
 
@@ -337,7 +337,6 @@ class TradeBot:
             report_online("Price Tracker")
 
     def receiver(self, trade):
-
         if self.bot_shutdown.is_set():
             return
 
@@ -348,14 +347,19 @@ class TradeBot:
         if not self.current_positions:
             self.incoming_trade_queue.put(self.trade)
             self.open_position = True
+            print("Coin not in positions, preparing to open position!")
             return
 
         for position in self.current_positions:
             if position["symbol"] == trade["symbol"]:
+                print("Coin is found in positions!")
 
                 position_exists = True
 
                 if position["side"] != trade["side"]:
+                    print(
+                        "Coin is found in opposite direction, preparing to reverse position!"
+                    )
                     self.incoming_trade_queue.put(self.trade)
                     self.reverse_position = True
                     break
@@ -400,6 +404,12 @@ class TradeBot:
                         self.update_position = True
 
                 elif order_status == "OPEN" or order_status == "REVERSAL":
+                    if order_id == "no-trade-dummy-order-id":
+                        self.incoming_trade_queue.get()
+                        self.incoming_trade_queue.task_done()
+                        self.finalised_order_ids.remove(
+                            (order_id, order_status))
+                        continue
                     opened_orders_ids = confirm_opened_order_id(
                         self.session, order_id)
                     if opened_orders_ids:
@@ -415,9 +425,14 @@ class TradeBot:
         stop_loss_modified = False
 
         for position in self.current_positions:
+            symbol = position["symbol"]
+            side = position["side"]
+            stop_loss = position["stop_loss"]
+            liquidation = position["liquidation_price"]
+
             ok_stop_loss_long = position["side"] == "Buy" and position[
                 "stop_loss"] > position["liquidation_price"]
-            ok_stop_loss_short = position["side"] == "Sell " and position[
+            ok_stop_loss_short = position["side"] == "Sell" and position[
                 "stop_loss"] < position["liquidation_price"]
 
             if ok_stop_loss_long or ok_stop_loss_short:
@@ -427,6 +442,9 @@ class TradeBot:
                                  position["liquidation_price"],
                                  position["entry_price"])
                 stop_loss_modified = True
+                print(
+                    f"Coin {symbol} did not have a safe stop loss and was modified!"
+                )
                 time.sleep(1)
 
         return stop_loss_modified

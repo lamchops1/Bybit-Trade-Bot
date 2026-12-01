@@ -11,8 +11,8 @@ def price_percentage(current_price, target_price):
 
 
 def distance_percentage(reference_price, live_price, target_price):
-    return int((abs(reference_price - live_price) /
-                abs(reference_price - target_price)) * 100)
+    return (abs(reference_price - live_price) /
+            abs(reference_price - target_price)) * 100
 
 
 def optimum_stop_loss(buy_price, side, trendline, support, resistance,
