@@ -23,8 +23,8 @@ class TradeBot:
     INTERVAL = 15  # Only working with 15 minute charts
 
     STOP_LOSS_THRESHOLD = 0.75
-    ROUNDTRIP_THRESHOLD = 0.75
-    BREAK_EVEN_THRESHOLD = 0.01
+    ROUNDTRIP_THRESHOLD = 0.7
+    BREAK_EVEN_THRESHOLD = 0.05
     NOSEDIVE_THRESHOLD = 0.45
 
     def __init__(self, session):
@@ -193,7 +193,7 @@ class TradeBot:
             entry_price, stop_loss, TradeBot.BREAK_EVEN_THRESHOLD)
 
         nd_threshold = nosedive_threshold_interpolation(
-            entry_price, stop_loss, TradeBot.NOSEDIVE_THRESHOLD)
+            entry_price, stop_loss, -TradeBot.NOSEDIVE_THRESHOLD)
 
         if nosedived_midway:
             if is_buy:
