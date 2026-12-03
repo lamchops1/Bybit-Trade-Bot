@@ -24,8 +24,8 @@ class TradeBot:
 
     STOP_LOSS_THRESHOLD = 0.75
     ROUNDTRIP_THRESHOLD = 0.7
+    NOSEDIVE_THRESHOLD = 0.7
     BREAK_EVEN_THRESHOLD = 0.04
-    NOSEDIVE_THRESHOLD = 0.45
 
     def __init__(self, session):
         self.session = session
