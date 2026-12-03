@@ -19,7 +19,7 @@ class State(Enum):
 
 
 class TradeBot:
-    MAX_POSITIONS = 4
+    MAX_POSITIONS = 8
     INTERVAL = 15  # Only working with 15 minute charts
 
     STOP_LOSS_THRESHOLD = 0.75
@@ -190,10 +190,10 @@ class TradeBot:
         is_buy = side == "Buy"
 
         be_threshold = nosedive_threshold_interpolation(
-            entry_price, stop_loss, TradeBot.BREAK_EVEN_THRESHOLD)
+            entry_price, stop_loss, -TradeBot.BREAK_EVEN_THRESHOLD)
 
         nd_threshold = nosedive_threshold_interpolation(
-            entry_price, stop_loss, -TradeBot.NOSEDIVE_THRESHOLD)
+            entry_price, stop_loss, TradeBot.NOSEDIVE_THRESHOLD)
 
         if nosedived_midway:
             if is_buy:
@@ -316,8 +316,8 @@ class TradeBot:
     def price_tracker(self):
 
         symbols = [
-            "BTCUSDT", "ETHUSDT", "DOGEUSDT", "XRPUSDT", "SOLUSDT", "ADAUSDT",
-            "LINKUSDT", "XMRUSDT"
+            "HYPEUSDT", "ETHUSDT", "DOGEUSDT", "XRPUSDT", "SOLUSDT", "ADAUSDT",
+            "LINKUSDT", "SUIUSDT"
         ]
 
         while not self.bot_shutdown.is_set():
@@ -503,7 +503,7 @@ class TradeBot:
                                 reverse=True)
                             if eligible and ready:
                                 stop_loss, leverage, coins = self.calculate_optimum_position(
-                                    balance / 10)
+                                    balance / 20)
                                 self.finalised_order_ids.append(
                                     (open_position(self.session,
                                                    self.trade["symbol"],
