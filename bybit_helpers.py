@@ -79,6 +79,8 @@ def get_positions(session):
                 False,
                 "nosedive_timestamp":
                 int(position["openTime"]),
+                "fail_type":
+                None
             })
 
         return open_positions
@@ -395,8 +397,7 @@ def get_execution_overview(session, order_id, order_status, balance, positions,
 
     try:
 
-        if order_status == "CLOSE" or order_status == "FAILSAFE CLOSE":
-
+        if order_status in ["CLOSE", "ROUNDTRIP CLOSE", "NOSEDIVE CLOSE"]:
             response = session.get_order_history(category="linear",
                                                  orderId=order_id)
             if response["retCode"] != 0:
@@ -452,10 +453,9 @@ def get_execution_overview(session, order_id, order_status, balance, positions,
                     f"===========================\n"
                     f"🤑 Total Balance: ${total_balance} USD 🤑\n"
                     f"===========================\n"
-                    f"👉 Current Open Positions: {open_positions}\n")
+                    f"👉 Current Open Positions: {open_positions}\n\n\n")
 
         else:
-
             response = session.get_order_history(category="linear",
                                                  orderId=order_id)
             if response["retCode"] != 0:
@@ -521,7 +521,7 @@ def get_execution_overview(session, order_id, order_status, balance, positions,
                     f"===========================\n"
                     f"🤑 Total Balance: ${total_balance} USD 🤑\n"
                     f"===========================\n"
-                    f"👉 Current Open Positions: {open_positions}\n")
+                    f"👉 Current Open Positions: {open_positions}\n\n\n")
 
     except Exception as e:
         raise RuntimeError(f"Failed to obtain position summary : {e}") from e
@@ -532,6 +532,10 @@ failsafes = {}
 
 def store_live_failsafes(symbol, type, percentage):
     failsafes.setdefault(symbol, {})[type] = int(percentage)
+
+
+def remove_live_failsafes(symbol):
+    failsafes.pop(symbol, None)
 
 
 def get_live_summary(session):
@@ -600,7 +604,7 @@ def get_live_summary(session):
                                f"📈 Live Profit: ${live_profit} USD\n"
                                f"🚀 Live RTR: {live_rtr}x\n"
                                f"⭕ Live Roundtrip: {roundtrip}%\n"
-                               f"👃 Live Nosedive: {nosedive}%\n\n")
+                               f"👃 Live Nosedive: {nosedive}%\n\n\n")
 
         return "".join(summary)
 
@@ -647,7 +651,7 @@ def get_live_positions(session):
                 f"💲 Live Price: ${current_price} USD\n"
                 f"🛑 Stop Loss: ${stop_loss} USD\n"
                 f"☠️ Liquidation Price: ${liquidation_price} USD\n"
-                f"⚖ Quantity: {qty}\n\n")
+                f"⚖ Quantity: {qty}\n\n\n")
 
         return "".join(live_positions)
 

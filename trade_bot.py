@@ -21,7 +21,7 @@ class State(Enum):
 class TradeBot:
     MAX_POSITIONS = 8
     INTERVAL = 15  # Only working with 15 minute charts
-
+    TIMESTAMP_BUFFER = 15 * 60 * 1000
     STOP_LOSS_THRESHOLD = 0.75
     ROUNDTRIP_THRESHOLD = 0.7
     NOSEDIVE_THRESHOLD = 0.7
@@ -76,6 +76,7 @@ class TradeBot:
                                     roundtrip_data["highest_price"],
                                     roundtrip_data["lowest_timestamp"],
                                     roundtrip_data["highest_timestamp"]):
+                position["fail_type"] = "ROUNDTRIP CLOSE"
                 print(f"Roundtrip has been detected on {symbol}!")
                 return True
 
@@ -84,6 +85,7 @@ class TradeBot:
                                    nosedive_data["highest_price"],
                                    nosedive_data["lowest_timestamp"],
                                    nosedive_data["highest_timestamp"]):
+                position["fail_type"] = "NOSEDIVE CLOSE"
                 print(f"Nosedive has been detected on {symbol}!")
                 return True
 
@@ -145,7 +147,8 @@ class TradeBot:
                 roundtrip_midway_flagged = highest_price >= tp_threshold
 
                 if roundtrip_midway_flagged:
-                    position["roundtrip_timestamp"] = highest_timestamp
+                    position[
+                        "roundtrip_timestamp"] = highest_timestamp + TradeBot.TIMESTAMP_BUFFER
                     position["roundtripped_midway"] = True
                     percentage = 50
                     print(f"Roundtrip for {symbol} has reached halfway!")
@@ -159,7 +162,8 @@ class TradeBot:
                 roundtrip_midway_flagged = lowest_price <= tp_threshold
 
                 if roundtrip_midway_flagged:
-                    position["roundtrip_timestamp"] = lowest_timestamp
+                    position[
+                        "roundtrip_timestamp"] = lowest_timestamp + TradeBot.TIMESTAMP_BUFFER
                     position["roundtripped_midway"] = True
                     percentage = 50
                     print(f"Roundtrip for {symbol} has reached halfway!")
@@ -227,7 +231,8 @@ class TradeBot:
                 nosedive_midway_flagged = lowest_price <= nd_threshold
 
                 if nosedive_midway_flagged:
-                    position["nosedive_timestamp"] = lowest_timestamp
+                    position[
+                        "nosedive_timestamp"] = lowest_timestamp + TradeBot.TIMESTAMP_BUFFER
                     position["nosedived_midway"] = True
                     percentage = 50
                     print(f"Nosedive for {symbol} has reached halfway!")
@@ -241,7 +246,8 @@ class TradeBot:
                 nosedive_midway_flagged = highest_price >= nd_threshold
 
                 if nosedive_midway_flagged:
-                    position["nosedive_timestamp"] = highest_timestamp
+                    position[
+                        "nosedive_timestamp"] = highest_timestamp + TradeBot.TIMESTAMP_BUFFER
                     position["nosedived_midway"] = True
                     percentage = 50
                     print(f"Nosedive for {symbol} has reached halfway!")
@@ -394,7 +400,9 @@ class TradeBot:
 
             if self.finalised_order_ids:
                 order_id, order_status = self.finalised_order_ids[0]
-                if order_status == "CLOSE" or order_status == "FAILSAFE CLOSE":
+                if order_status in [
+                        "CLOSE", "ROUNDTRIP CLOSE", "NOSEDIVE CLOSE"
+                ]:
                     closed_orders_ids = confirm_closed_order_id(
                         self.session, order_id)
 
@@ -403,7 +411,7 @@ class TradeBot:
                             (closed_orders_ids, order_status))
                         self.update_position = True
 
-                elif order_status == "OPEN" or order_status == "REVERSAL":
+                else:
                     if order_id == "no-trade-dummy-order-id":
                         self.incoming_trade_queue.get()
                         self.incoming_trade_queue.task_done()
@@ -555,7 +563,8 @@ class TradeBot:
                                                 position["side"],
                                                 position["size"],
                                                 position_idx=0),
-                                 "FAILSAFE CLOSE"))
+                                 position["fail_type"]))
+                            remove_live_failsafes(position["symbol"])
                             position["failed"] = False
                             position["closed"] = True
                             print(f"\nProcessing a close position!\n"
