@@ -46,11 +46,11 @@ def handle_message(bybit_session, message, chat_id):
 
     if command == "/summary":
         summary = get_live_summary(bybit_session)
-        send(f"Your account summary:\n\n{summary}", chat_id)
+        send(f"Your account summary:\n\n{summary}\n\n", chat_id)
 
     elif command == "/positions":
         positions = get_live_positions(bybit_session)
-        send(f"Your positions:\n\n{positions}", chat_id)
+        send(f"Your positions:\n\n{positions}\n\n", chat_id)
 
     elif command == "/close":
         positions = get_live_open_positions(bybit_session)
@@ -62,7 +62,7 @@ def handle_message(bybit_session, message, chat_id):
         close_message = "Current open positions to close:\n\n"
 
         for position in positions:
-            close_message += f"Close {position} - with /{position.lower()}\n"
+            close_message += f"Close {position} - with /{position.lower()}\n\n"
 
         send(close_message, chat_id)
 
@@ -70,9 +70,9 @@ def handle_message(bybit_session, message, chat_id):
         online_check = []
         for thread in ["Server", "Price Tracker", "Position Manager", "Bot"]:
             if thread not in reporter or time.time() - reporter[thread] > 20:
-                online_check.append(f"{thread} is OFFLINE! ❌\n")
+                online_check.append(f"{thread} is OFFLINE! ❌\n\n")
             else:
-                online_check.append(f"{thread} is ONLINE ✔️\n")
+                online_check.append(f"{thread} is ONLINE ✔️\n\n")
         send("".join(online_check), chat_id)
 
     elif command.startswith("/") and chat_id in pending_close:

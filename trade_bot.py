@@ -114,17 +114,15 @@ class TradeBot:
         if roundtripped_midway:
 
             if is_buy:
-                percentage = min((
-                    50 + 0.5 *
-                    distance_percentage(tp_threshold, live_price, be_threshold)
-                    if live_price < tp_threshold else 50), 100)
+                percentage = min((distance_percentage(tp_threshold, live_price,
+                                                      be_threshold)
+                                  if live_price < tp_threshold else 0), 100)
 
                 failed = lowest_price <= be_threshold
             else:
-                percentage = min((
-                    50 + 0.5 *
-                    distance_percentage(tp_threshold, live_price, be_threshold)
-                    if live_price > tp_threshold else 50), 100)
+                percentage = min((distance_percentage(tp_threshold, live_price,
+                                                      be_threshold)
+                                  if live_price > tp_threshold else 0), 100)
 
                 failed = highest_price >= be_threshold
 
@@ -139,40 +137,26 @@ class TradeBot:
         else:
 
             if is_buy:
-                percentage = (
-                    0.5 *
-                    distance_percentage(entry_price, live_price, tp_threshold)
-                    if live_price > entry_price else 0)
-
                 roundtrip_midway_flagged = highest_price >= tp_threshold
-
                 if roundtrip_midway_flagged:
                     position[
                         "roundtrip_timestamp"] = highest_timestamp + TradeBot.TIMESTAMP_BUFFER
                     position["roundtripped_midway"] = True
-                    percentage = 50
                     print(f"Roundtrip for {symbol} has reached halfway!")
 
             else:
-                percentage = (
-                    0.5 *
-                    distance_percentage(entry_price, live_price, tp_threshold)
-                    if live_price < entry_price else 0)
-
                 roundtrip_midway_flagged = lowest_price <= tp_threshold
-
                 if roundtrip_midway_flagged:
                     position[
                         "roundtrip_timestamp"] = lowest_timestamp + TradeBot.TIMESTAMP_BUFFER
                     position["roundtripped_midway"] = True
-                    percentage = 50
                     print(f"Roundtrip for {symbol} has reached halfway!")
 
-            store_live_failsafes(symbol, "Roundtrip", percentage)
+            store_live_failsafes(symbol, "Roundtrip", 0)
 
             # print(f"Roundtrip liveprice: {live_price}, "
             #       f"take profit threshold: {tp_threshold}")
-            print(f"Roundtrip for {symbol} is {round(percentage)}%")
+            print(f"Roundtrip for {symbol} is 0%")
 
             return False
 
@@ -201,17 +185,15 @@ class TradeBot:
 
         if nosedived_midway:
             if is_buy:
-                percentage = min((
-                    50 + 0.5 *
-                    distance_percentage(nd_threshold, live_price, be_threshold)
-                    if live_price > nd_threshold else 50), 100)
+                percentage = min((distance_percentage(nd_threshold, live_price,
+                                                      be_threshold)
+                                  if live_price > nd_threshold else 0), 100)
 
                 failed = highest_price >= be_threshold
             else:
-                percentage = min((
-                    50 + 0.5 *
-                    distance_percentage(nd_threshold, live_price, be_threshold)
-                    if live_price < nd_threshold else 50), 100)
+                percentage = min((distance_percentage(nd_threshold, live_price,
+                                                      be_threshold)
+                                  if live_price < nd_threshold else 0), 100)
 
                 failed = lowest_price <= be_threshold
 
@@ -223,40 +205,28 @@ class TradeBot:
 
         else:
             if is_buy:
-                percentage = (
-                    0.5 *
-                    distance_percentage(entry_price, live_price, nd_threshold)
-                    if live_price < entry_price else 0)
-
                 nosedive_midway_flagged = lowest_price <= nd_threshold
 
                 if nosedive_midway_flagged:
                     position[
                         "nosedive_timestamp"] = lowest_timestamp + TradeBot.TIMESTAMP_BUFFER
                     position["nosedived_midway"] = True
-                    percentage = 50
                     print(f"Nosedive for {symbol} has reached halfway!")
 
             else:
-                percentage = (
-                    0.5 *
-                    distance_percentage(entry_price, live_price, nd_threshold)
-                    if live_price > entry_price else 0)
-
                 nosedive_midway_flagged = highest_price >= nd_threshold
 
                 if nosedive_midway_flagged:
                     position[
                         "nosedive_timestamp"] = highest_timestamp + TradeBot.TIMESTAMP_BUFFER
                     position["nosedived_midway"] = True
-                    percentage = 50
                     print(f"Nosedive for {symbol} has reached halfway!")
 
-            store_live_failsafes(symbol, "Nosedive", percentage)
+            store_live_failsafes(symbol, "Nosedive", 0)
 
             # print(f"Nosedive liveprice: {live_price}, "
             #       f"nosedive threshold: {nd_threshold}")
-            print(f"Nosedive for {symbol} is {round(percentage)}%")
+            print(f"Nosedive for {symbol} is 0%")
 
             return False
 

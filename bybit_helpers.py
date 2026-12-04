@@ -436,20 +436,28 @@ def get_execution_overview(session, order_id, order_status, balance, positions,
                 int(int(closed_order["updatedTime"])) / 1000,
                 tz=ZoneInfo("Australia/Melbourne"))
 
-            result = ("💸💸 PROFIT" if pnl > 0 else
-                      "⛔⛔ LOSS" if pnl < 0 else "⚖️⚖️ BREAK EVEN")
+            if side == "Buy":
+                funds = round(
+                    (quantity * entry_price) / (0.9174312 * leverage), 3)
+            else:
+                funds = round((quantity * entry_price) / (1 * leverage), 3)
 
-            return (f"{result}: ${pnl} USD\n"
-                    f"=============================\n"
+            result = ("💸 PROFIT 💸" if pnl > 0 else
+                      "⛔ LOSS ⛔" if pnl < 0 else "⚖️ BREAK EVEN ⚖️")
+
+            return (f"=============================\n"
+                    f"{result}: ${pnl} USD\n"
+                    f"=============================\n\n"
                     f"🔒 Position: {order_status}\n"
                     f"🆔 Order ID: {order_id}\n"
                     f"💰 Coin: {symbol}\n"
                     f"🏷️ Side: {side}\n"
                     f"⚡ Leverage: {leverage}x\n"
+                    f"💳 Money Spent: ${funds} USD\n"
                     f"🏁 Entry Price: {entry_price} USDT\n"
                     f"🏆 Exit Price: {exit_price} USDT\n"
                     f"⚖ Quantity: {quantity} {currency}\n"
-                    f"🕒 Time: {time} VIC Time\n"
+                    f"🕒 Time: {time} VIC Time\n\n"
                     f"===========================\n"
                     f"🤑 Total Balance: ${total_balance} USD 🤑\n"
                     f"===========================\n"
@@ -517,7 +525,7 @@ def get_execution_overview(session, order_id, order_status, balance, positions,
                     f"⚖ Quantity: {quantity} {currency}\n"
                     f"🕒 Time: {time} VIC Time\n"
                     f"1️ 1.0 RTR Profit: ${one_rtr_profit} USD\n"
-                    f"🚫 Stop Loss: ${stop_loss_loss} USD\n"
+                    f"🚫 Stop Loss: ${stop_loss_loss} USD\n\n"
                     f"===========================\n"
                     f"🤑 Total Balance: ${total_balance} USD 🤑\n"
                     f"===========================\n"
@@ -595,7 +603,7 @@ def get_live_summary(session):
                                f"📈 Live Profit: ${live_profit} USD\n"
                                f"🚀 Live RTR: {live_rtr}x\n"
                                f"⭕ Live Roundtrip: {roundtrip}%\n"
-                               f"👃 Live Nosedive: {nosedive}%\n\n")
+                               f"👃 Live Nosedive: {nosedive}%\n\n\n")
             else:
                 funds = round((qty * buy_price) / (1.0 * leverage), 3)
 
