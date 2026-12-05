@@ -460,8 +460,8 @@ def get_execution_overview(session, order_id, order_status, balance, positions,
                     f"🕒 Time: {time} VIC Time\n\n"
                     f"===========================\n"
                     f"🤑 Total Balance: ${total_balance} USD 🤑\n"
-                    f"===========================\n"
-                    f"👉 Current Open Positions: {open_positions}\n\n\n")
+                    f"===========================\n\n"
+                    f"👉 Current Open Positions: {open_positions}\n")
 
         else:
             response = session.get_order_history(category="linear",
@@ -529,7 +529,7 @@ def get_execution_overview(session, order_id, order_status, balance, positions,
                     f"===========================\n"
                     f"🤑 Total Balance: ${total_balance} USD 🤑\n"
                     f"===========================\n"
-                    f"👉 Current Open Positions: {open_positions}\n\n\n")
+                    f"👉 Current Open Positions: {open_positions}\n")
 
     except Exception as e:
         raise RuntimeError(f"Failed to obtain position summary : {e}") from e
@@ -612,7 +612,7 @@ def get_live_summary(session):
                                f"📈 Live Profit: ${live_profit} USD\n"
                                f"🚀 Live RTR: {live_rtr}x\n"
                                f"⭕ Live Roundtrip: {roundtrip}%\n"
-                               f"👃 Live Nosedive: {nosedive}%\n\n\n")
+                               f"👃 Live Nosedive: {nosedive}%\n")
 
         return "".join(summary)
 
@@ -659,7 +659,7 @@ def get_live_positions(session):
                 f"💲 Live Price: ${current_price} USD\n"
                 f"🛑 Stop Loss: ${stop_loss} USD\n"
                 f"☠️ Liquidation Price: ${liquidation_price} USD\n"
-                f"⚖ Quantity: {qty}\n\n\n")
+                f"⚖ Quantity: {qty}\n")
 
         return "".join(live_positions)
 
