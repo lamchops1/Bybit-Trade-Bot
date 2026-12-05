@@ -15,14 +15,11 @@ def distance_percentage(reference_price, live_price, target_price):
             abs(reference_price - target_price)) * 100
 
 
-def optimum_stop_loss(buy_price, side, trendline, support, resistance,
-                      stop_loss_threshold):
+def optimum_stop_loss(buy_price, side, trendline, support, resistance):
     if side == "Buy":
-        return buy_price - (
-            (buy_price - min(trendline, support)) * stop_loss_threshold)
+        return buy_price - ((buy_price - min(trendline, support)))
     else:
-        return buy_price + (
-            (max(trendline, resistance) - buy_price) * stop_loss_threshold)
+        return buy_price + ((max(trendline, resistance) - buy_price))
 
 
 def optimum_leverage(buy_price, stop_loss, side, max_leverage,

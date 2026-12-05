@@ -23,7 +23,6 @@ class TradeBot:
     MAX_POSITIONS = 8
     INTERVAL = 15  # Only working with 15 minute charts
     TIMESTAMP_BUFFER = 15 * 60 * 1000
-    STOP_LOSS_THRESHOLD = 0.75
     ROUNDTRIP_THRESHOLD = 0.7
     NOSEDIVE_THRESHOLD = 0.7
     BREAK_EVEN_THRESHOLD = 0.04
@@ -265,7 +264,7 @@ class TradeBot:
         osl = optimum_stop_loss(
             self.live_prices[self.trade["symbol"]]["last_price"],
             self.trade["side"], self.trade["trendline"], self.trade["support"],
-            self.trade["resistance"], TradeBot.STOP_LOSS_THRESHOLD)
+            self.trade["resistance"])
         ol = optimum_leverage(
             self.live_prices[self.trade["symbol"]]["last_price"], osl,
             self.trade["side"], max_leverage, mmr, mm_deduction,
