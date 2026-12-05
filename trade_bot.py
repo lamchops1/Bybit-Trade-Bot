@@ -1,6 +1,7 @@
 from bybit_helpers import *
 from algo_helpers import *
 from telegram import *
+from excel import *
 
 from enum import Enum, auto
 
@@ -31,6 +32,8 @@ class TradeBot:
         self.session = session
         self.balance = get_balance(self.session)
         self.current_positions = get_positions(self.session)
+
+        initialise_excel(round(float(self.balance["equity"]), 3))
 
         self.open_position = False
         self.update_position = False
@@ -561,7 +564,9 @@ class TradeBot:
                                                      self.current_positions,
                                                      TradeBot.MAX_POSITIONS)
                     send(message)
-                    print("Order confirmation sent to telegram!")
+                    print("Position confirmation sent to telegram!")
+                    write(message, round(float(self.balance["equity"]), 3))
+                    print("Position confirmation written to excel!")
                     self.reset(order_id, order_status)
                     self.bot = State.MONITORING
                     continue

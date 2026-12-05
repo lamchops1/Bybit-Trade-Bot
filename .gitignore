@@ -1,6 +1,7 @@
 .env
 pinescript.txt
 pinescript_custom.txt
+bybit_bot_trade_log.xlsx
 __pycache__/
 */pyc
 .vscode/
