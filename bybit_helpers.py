@@ -612,7 +612,7 @@ def get_live_summary(session):
                                f"📈 Live Profit: ${live_profit} USD\n"
                                f"🚀 Live RTR: {live_rtr}x\n"
                                f"⭕ Live Roundtrip: {roundtrip}%\n"
-                               f"👃 Live Nosedive: {nosedive}%\n")
+                               f"👃 Live Nosedive: {nosedive}%\n\n\n")
 
         return "".join(summary)
 
@@ -659,7 +659,7 @@ def get_live_positions(session):
                 f"💲 Live Price: ${current_price} USD\n"
                 f"🛑 Stop Loss: ${stop_loss} USD\n"
                 f"☠️ Liquidation Price: ${liquidation_price} USD\n"
-                f"⚖ Quantity: {qty}\n")
+                f"⚖ Quantity: {qty}\n\n\n")
 
         return "".join(live_positions)
 

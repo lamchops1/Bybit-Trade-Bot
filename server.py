@@ -213,6 +213,3 @@ def stop_heartbeat():
     if heartbeat_thread and heartbeat_thread.is_alive():
         heartbeat_thread.join(timeout=10)
         print("Heartbeat successfully shutdown.")
-
-
-# ssh -i 'C:\Users\David\Documents\Home Engineering Projects\Bybit Trade Bot\keys\ssh-key-2026-11-28.key' ubuntu@161.33.74.215
