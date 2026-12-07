@@ -106,8 +106,7 @@ def get_price(session, symbol):
 
     except Exception as e:
         print(f"Failed to retrieve price of {symbol}: {e}")
-        time.sleep(2)
-        return
+        return None
 
 
 def get_current_time(session):

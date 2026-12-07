@@ -155,12 +155,16 @@ def telegram_server(bybit_session):
                                         "offset": offset,
                                         "timeout": 5
                                     },
-                                    timeout=(3, 8))
+                                    timeout=(5, 10))
 
             response.raise_for_status()
             updates = response.json().get("result", [])
 
             for update in updates:
+
+                if shutdown_requested.is_set():
+                    break
+
                 offset = update["update_id"] + 1
                 message = update.get("message", {})
                 text = message.get("text")
@@ -171,7 +175,7 @@ def telegram_server(bybit_session):
 
         except requests.exceptions.RequestException as e:
             print(f"Telegram polling error: {e}")
-            time.sleep(2)
+            shutdown_requested.wait(5)
 
 
 def stop():

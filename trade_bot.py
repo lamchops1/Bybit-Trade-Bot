@@ -257,9 +257,9 @@ class TradeBot:
             )
             price_data["last_surge"] = time.time()
 
-        print(
-            f"Price surge for {symbol} is {round(surge,3)} and moving average surge is {round(moving_average_surge,3)}"
-        )
+        # print(
+        #     f"Price surge for {symbol} is {round(surge,3)} and moving average surge is {round(moving_average_surge,3)}"
+        # )
 
     def analyse_position(self):
 
@@ -347,6 +347,10 @@ class TradeBot:
                     break
 
                 live_prices = get_price(self.session, symbol)
+                time.sleep(0.1)
+
+                if not live_prices:
+                    continue
 
                 if symbol not in self.live_prices:
                     self.live_prices[symbol] = deque(maxlen=20)
