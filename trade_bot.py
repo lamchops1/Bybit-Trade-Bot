@@ -4,7 +4,6 @@ from telegram import *
 from excel import *
 
 from enum import Enum, auto
-from collections import deque
 
 import threading
 import queue
@@ -24,9 +23,11 @@ class TradeBot:
     MAX_POSITIONS = 8
     INTERVAL = 15  # Only working with 15 minute charts
     TIMESTAMP_BUFFER = 15 * 60 * 1000
-    ROUNDTRIP_THRESHOLD = 0.7
-    NOSEDIVE_THRESHOLD = 0.7
-    BREAK_EVEN_THRESHOLD = 0.04
+    TAKE_PROFIT_THRESHOLD = 0.75
+    STOP_LOSS_THRESHOLD = 0.75
+    ROUNDTRIP_THRESHOLD = 0.4
+    NOSEDIVE_THRESHOLD = 0.5
+    BREAK_EVEN_THRESHOLD = 0.03
 
     def __init__(self, session):
         self.session = session
@@ -47,7 +48,6 @@ class TradeBot:
         self.live_order_queue = queue.Queue(maxsize=1)
         self.incoming_trade_queue = queue.Queue(maxsize=1)
         self.bot_shutdown = threading.Event()
-        self.tracker_ready = threading.Event()
 
     def check_fail_safes(self, position):
 
@@ -100,18 +100,18 @@ class TradeBot:
         if symbol not in self.live_prices:
             return False
 
-        live_price = self.live_prices[symbol][-1]["mark_price"]
+        live_price = self.live_prices[symbol]["mark_price"]
         side = position["side"]
-        stop_loss = position["stop_loss"]
+        take_profit = position["take_profit"]
         break_even_price = position["break_even_price"]
         entry_price = position["entry_price"]
         roundtripped_midway = position["roundtripped_midway"]
 
         be_threshold = roundtrip_threshold_interpolation(
-            break_even_price, stop_loss, TradeBot.BREAK_EVEN_THRESHOLD)
+            break_even_price, take_profit, TradeBot.BREAK_EVEN_THRESHOLD)
 
         tp_threshold = roundtrip_threshold_interpolation(
-            entry_price, stop_loss, TradeBot.ROUNDTRIP_THRESHOLD)
+            entry_price, take_profit, TradeBot.ROUNDTRIP_THRESHOLD)
 
         is_buy = side == "Buy"
 
@@ -132,6 +132,8 @@ class TradeBot:
 
             store_live_failsafes(symbol, "Roundtrip", percentage)
 
+            # print(f"Roundtrip liveprice: {live_price}, "
+            #       f"break even threshold: {be_threshold}")
             #print(f"Roundtrip for {symbol} is {round(percentage)}%")
 
             return failed
@@ -156,7 +158,9 @@ class TradeBot:
 
             store_live_failsafes(symbol, "Roundtrip", 0)
 
-            #print(f"Roundtrip for {symbol} is 0%")
+            # print(f"Roundtrip liveprice: {live_price}, "
+            #       f"take profit threshold: {tp_threshold}")
+            print(f"Roundtrip for {symbol} is 0%")
 
             return False
 
@@ -167,7 +171,7 @@ class TradeBot:
         if symbol not in self.live_prices:
             return False
 
-        live_price = self.live_prices[symbol][-1]["mark_price"]
+        live_price = self.live_prices[symbol]["mark_price"]
         side = position["side"]
 
         stop_loss = position["stop_loss"]
@@ -199,7 +203,7 @@ class TradeBot:
 
             store_live_failsafes(symbol, "Nosedive", percentage)
 
-            #print(f"Nosedive for {symbol} is {round(percentage)}%")
+            print(f"Nosedive for {symbol} is {round(percentage)}%")
 
             return failed
 
@@ -224,42 +228,11 @@ class TradeBot:
 
             store_live_failsafes(symbol, "Nosedive", 0)
 
-            #print(f"Nosedive for {symbol} is 0%")
+            # print(f"Nosedive liveprice: {live_price}, "
+            #       f"nosedive threshold: {nd_threshold}")
+            print(f"Nosedive for {symbol} is 0%")
 
             return False
-
-    def price_surge_check(self, price_data, surge_tracker, symbol):
-        roc = rate_of_change(price_data[-1]["last_price"],
-                             price_data[-2]["last_price"])
-
-        v = velocity(price_data[-1]["last_price"],
-                     price_data[-2]["last_price"], price_data[-1]["time"],
-                     price_data[-2]["time"])
-
-        a = acceleration(price_data[-1]["last_price"],
-                         price_data[-2]["last_price"],
-                         price_data[-3]["last_price"], price_data[-1]["time"],
-                         price_data[-2]["time"], price_data[-3]["time"])
-
-        prices = [p["last_price"] for p in price_data]
-        ema = exponential_moving_average(prices[-1], prices[-5:], prices[-20:])
-
-        surge = 0.3 * v + 0.25 * roc + 0.2 * a + 0.25 * ema
-
-        surge_tracker[symbol].append(surge)
-        surge_prices = surge_tracker[symbol]
-        moving_average_surge = round(sum(surge_prices) / len(surge_prices), 3)
-
-        if moving_average_surge > 0.7 and time.time(
-        ) - price_data["last_surge"] > 3600:
-            send(
-                f"{symbol} is experiencing a price surge of {moving_average_surge} in the past 10 seconds!"
-            )
-            price_data["last_surge"] = time.time()
-
-        # print(
-        #     f"Price surge for {symbol} is {round(surge,3)} and moving average surge is {round(moving_average_surge,3)}"
-        # )
 
     def analyse_position(self):
 
@@ -288,22 +261,24 @@ class TradeBot:
 
     def calculate_optimum_position(self, funds):
         max_leverage, mmr, mm_deduction, theoretical_quantity = get_position_constraints(
-            self.session,
-            self.live_prices[self.trade["symbol"]][-1]["last_price"],
+            self.session, self.live_prices[self.trade["symbol"]]["last_price"],
             self.trade["symbol"], self.trade["side"], funds)
         osl = optimum_stop_loss(
-            self.live_prices[self.trade["symbol"]][-1]["last_price"],
+            self.live_prices[self.trade["symbol"]]["last_price"],
             self.trade["side"], self.trade["trendline"], self.trade["support"],
-            self.trade["resistance"])
+            self.trade["resistance"], TradeBot.STOP_LOSS_THRESHOLD)
         ol = optimum_leverage(
-            self.live_prices[self.trade["symbol"]][-1]["last_price"], osl,
+            self.live_prices[self.trade["symbol"]]["last_price"], osl,
             self.trade["side"], max_leverage, mmr, mm_deduction,
             theoretical_quantity)
         oca = optimum_coin_amount(
-            self.live_prices[self.trade["symbol"]][-1]["last_price"], ol,
-            funds, self.trade["side"])
+            self.live_prices[self.trade["symbol"]]["last_price"], ol, funds,
+            self.trade["side"])
+        otp = optimum_take_profit(
+            self.live_prices[self.trade["symbol"]]["last_price"],
+            self.trade["side"], osl, TradeBot.TAKE_PROFIT_THRESHOLD)
 
-        return osl, ol, oca
+        return osl, ol, oca, otp
 
     def reset(self, order_id, order_status):
         self.finalised_order_ids.remove((order_id, order_status))
@@ -321,22 +296,26 @@ class TradeBot:
                                                      daemon=True)
         self.price_tracker_thread.start()
 
-        print("Waiting for price tracker to accumulate 20 most recent data...")
-        while not self.tracker_ready.wait(timeout=3):
-            if self.bot_shutdown.is_set():
-                print("Failed to obtain price data, shutting down TradeBot.")
-            symbol = next(iter(self.live_prices))
-            length = len(self.live_prices[symbol])
-            print(f"Price tracker has obtained {length}/20 prices!")
-
     def price_tracker(self):
 
-        ready = False
-        surge_tracker = {}
-
         symbols = [
-            "HYPEUSDT", "ETHUSDT", "DOGEUSDT", "XRPUSDT", "SOLUSDT", "ADAUSDT",
-            "LINKUSDT", "SUIUSDT"
+            "HYPEUSDT",
+            "ETHUSDT",
+            "DOGEUSDT",
+            "XRPUSDT",
+            "SOLUSDT",
+            "ADAUSDT",
+            "LINKUSDT",
+            "SUIUSDT",
+            "BTCUSDT",
+            "1000PEPEUSDT",
+            "AAVEUSDT",
+            "ZECUSDT",
+            "XMRUSDT",
+            "EDENUSDT",
+            "ENAUSDT",
+            "STRKUSDT",
+            "PUMPFUNUSDT",
         ]
 
         while not self.bot_shutdown.is_set():
@@ -347,34 +326,16 @@ class TradeBot:
                     break
 
                 live_prices = get_price(self.session, symbol)
-                time.sleep(0.1)
 
-                if not live_prices:
+                if live_prices is None:
                     continue
 
-                if symbol not in self.live_prices:
-                    self.live_prices[symbol] = deque(maxlen=20)
-                    surge_tracker[symbol] = deque(maxlen=10)
-
-                self.live_prices[symbol].append({
-                    "last_price":
-                    live_prices["last_price"],
-                    "mark_price":
-                    live_prices["mark_price"],
-                    "index_price":
-                    live_prices["index_price"],
-                    "time":
-                    time.time(),
-                    "last_surge":
-                    0
-                })
-
-                if len(self.live_prices[symbol]) == 20:
-                    if not ready:
-                        self.tracker_ready.set()
-                        ready = True
-                    self.price_surge_check(self.live_prices[symbol],
-                                           surge_tracker, symbol)
+                self.live_prices[symbol] = {
+                    "last_price": live_prices["last_price"],
+                    "mark_price": live_prices["mark_price"],
+                    "index_price": live_prices["index_price"]
+                }
+                time.sleep(0.01)
 
             report_online("Price Tracker")
 
@@ -546,7 +507,7 @@ class TradeBot:
                             eligible, balance = self.check_account_eligibility(
                                 reverse=True)
                             if eligible and ready:
-                                stop_loss, leverage, coins = self.calculate_optimum_position(
+                                stop_loss, leverage, coins, take_profit = self.calculate_optimum_position(
                                     balance / 20)
                                 self.finalised_order_ids.append(
                                     (open_position(self.session,
@@ -554,6 +515,7 @@ class TradeBot:
                                                    self.trade["side"],
                                                    coins,
                                                    stop_loss,
+                                                   take_profit,
                                                    leverage,
                                                    position_idx=0),
                                      "REVERSAL"))
@@ -570,7 +532,7 @@ class TradeBot:
                 case State.OPENING:
                     eligible, balance = self.check_account_eligibility()
                     if eligible:
-                        stop_loss, leverage, coins = self.calculate_optimum_position(
+                        stop_loss, leverage, coins, take_profit = self.calculate_optimum_position(
                             balance / 10)
                         self.finalised_order_ids.append(
                             (open_position(self.session,
@@ -578,6 +540,7 @@ class TradeBot:
                                            self.trade["side"],
                                            coins,
                                            stop_loss,
+                                           take_profit,
                                            leverage,
                                            position_idx=0), "OPEN"))
                         print(f"\nProcessing an open position!\n"
@@ -677,7 +640,6 @@ class TradeBot:
 
 #check_fail_safes()
 # Roundtrip - The coin has already rose to near its TP (>75%) but didn't actually hit the TP and has gone back down to entry price.
-# Nosedive - The coin has immediately dropped after opening the position
 # Solution: Check current price. If below entry price and currently falling, sell now. If below entry price and rising, wait and sell at first fall.
 # If above entry price, if falling, sell. If rising, wait until TP or sell at next fall.
 

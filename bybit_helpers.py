@@ -63,6 +63,8 @@ def get_positions(session):
                 float(position["breakEvenPrice"]),
                 "stop_loss":
                 float(position["stopLoss"]),
+                "take_profit":
+                float(position["takeProfit"]),
                 "liquidation_price":
                 float(position["liqPrice"]),
                 "timestamp":
@@ -278,6 +280,7 @@ def open_position(session,
                   side,
                   qty,
                   stop_loss,
+                  take_profit,
                   leverage,
                   position_idx=0):
 
@@ -325,9 +328,11 @@ def open_position(session,
             qty=str(qty),
             positionIdx=position_idx,  # One way mode
             stopLoss=str(stop_loss),
+            takeProfit=str(take_profit),
             tpslMode="Full",
             slOrderType="Market",
-            slTriggerBy="MarkPrice")
+            slTriggerBy="MarkPrice",
+            tpTriggerBy="LastPrice")
 
         if response["retCode"] != 0:
             raise Exception(f"Order failed: {response}")
@@ -494,17 +499,15 @@ def get_execution_overview(session, order_id, order_status, balance, positions,
             currency = symbol.removesuffix("USDT")
             quantity = opened_order["size"]
             if side == "Buy":
-                one_rtr_profit = round(
-                    ((entry_price +
-                      (entry_price - stop_loss)) - entry_price) * quantity, 4)
+                rtr_profit = round((entry_price - stop_loss) * 0.75 * quantity,
+                                   4)
                 stop_loss_loss = round((stop_loss - entry_price) * quantity, 4)
                 funds = round(
                     (quantity * entry_price) / (0.9174312 * leverage), 3)
 
             else:
-                one_rtr_profit = round(
-                    (entry_price - (entry_price +
-                                    (entry_price - stop_loss))) * quantity, 4)
+                rtr_profit = round((stop_loss - entry_price) * 0.75 * quantity,
+                                   4)
                 stop_loss_loss = round((entry_price - stop_loss) * quantity, 4)
                 funds = round((quantity * entry_price) / (1 * leverage), 3)
 
@@ -523,7 +526,7 @@ def get_execution_overview(session, order_id, order_status, balance, positions,
                     f"☠️ Liquidation Price: {liquidation_price} USDT\n"
                     f"⚖ Quantity: {quantity} {currency}\n"
                     f"🕒 Time: {time} VIC Time\n"
-                    f"1️ 1.0 RTR Profit: ${one_rtr_profit} USD\n"
+                    f"1️ 0.75 RTR Profit: ${rtr_profit} USD\n"
                     f"🚫 Stop Loss: ${stop_loss_loss} USD\n\n"
                     f"===========================\n"
                     f"🤑 Total Balance: ${total_balance} USD 🤑\n"
