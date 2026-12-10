@@ -25,7 +25,8 @@ def connect_bybit(testnet=False):
     session = HTTP(testnet=testnet,
                    api_key=api_key,
                    api_secret=secret_key,
-                   recv_window=5000)
+                   recv_window=5000,
+                   timeout=20)
 
     try:
         response = session.get_wallet_balance(accountType="UNIFIED")

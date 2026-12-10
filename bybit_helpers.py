@@ -43,6 +43,9 @@ def get_positions(session):
 
         for position in positions:
 
+            if float(position["size"]) <= 0:
+                continue
+
             open_positions.append({
                 "symbol":
                 position["symbol"],

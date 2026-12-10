@@ -6,6 +6,10 @@ def nosedive_threshold_interpolation(entry_price, stop_loss, threshold):
     return entry_price - (entry_price - stop_loss) * threshold
 
 
+def take_profit_threshold_interpolation(entry_price, take_profit, threshold):
+    return entry_price + (take_profit - entry_price) * threshold
+
+
 def price_percentage(current_price, target_price):
     return (current_price / target_price) * 100
 
@@ -47,8 +51,8 @@ def optimum_coin_amount(buy_price, leverage, funds, side):
         return (1.0 * leverage * funds) / buy_price
 
 
-def optimum_take_profit(buy_price, side, stop_loss, take_profit_threshold):
+def optimum_take_profit(buy_price, side, stop_loss):
     if side == "Buy":
-        return buy_price + (buy_price - stop_loss) * take_profit_threshold
+        return buy_price + (buy_price - stop_loss)
     else:
-        return buy_price - (stop_loss - buy_price) * take_profit_threshold
+        return buy_price - (stop_loss - buy_price)
