@@ -33,6 +33,7 @@ class TradeBot:
         self.session = session
         self.balance = get_balance(self.session)
         self.current_positions = get_positions(self.session)
+        self.coins = self.get_coins()
 
         initialise_excel(round(float(self.balance["equity"]), 3))
 
@@ -49,6 +50,9 @@ class TradeBot:
         self.incoming_trade_queue = queue.Queue(maxsize=1)
         self.bot_shutdown = threading.Event()
 
+    def get_coins(self):
+        return [position["symbol"] for position in self.current_positions]
+
     def check_fail_safes(self, position):
 
         symbol = position["symbol"]
@@ -60,7 +64,8 @@ class TradeBot:
 
         timestamps = {
             "roundtrip": position["roundtrip_timestamp"],
-            "nosedive": position["nosedive_timestamp"]
+            "nosedive": position["nosedive_timestamp"],
+            "take_profit": position["takeprofit_milestone_timestamp"]
         }
 
         data = {}
@@ -298,29 +303,9 @@ class TradeBot:
 
     def price_tracker(self):
 
-        symbols = [
-            "HYPEUSDT",
-            "ETHUSDT",
-            "DOGEUSDT",
-            "XRPUSDT",
-            "SOLUSDT",
-            "ADAUSDT",
-            "LINKUSDT",
-            "SUIUSDT",
-            "BTCUSDT",
-            "1000PEPEUSDT",
-            "AAVEUSDT",
-            "ZECUSDT",
-            "XMRUSDT",
-            "EDENUSDT",
-            "ENAUSDT",
-            "STRKUSDT",
-            "PUMPFUNUSDT",
-        ]
-
         while not self.bot_shutdown.is_set():
 
-            for symbol in symbols:
+            for symbol in self.coins:
 
                 if self.bot_shutdown.is_set():
                     break
@@ -335,7 +320,7 @@ class TradeBot:
                     "mark_price": live_prices["mark_price"],
                     "index_price": live_prices["index_price"]
                 }
-                time.sleep(0.01)
+                time.sleep(0.1)
 
             report_online("Price Tracker")
 
@@ -578,6 +563,7 @@ class TradeBot:
                     self.current_positions = get_positions(self.session)
                     if self.validate_stop_loss():
                         self.current_positions = get_positions(self.session)
+                    self.coins = self.get_coins()
                     self.analyse_position()
                     self.bot = State.LOGGING
                     continue

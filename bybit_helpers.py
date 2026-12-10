@@ -81,6 +81,10 @@ def get_positions(session):
                 False,
                 "nosedive_timestamp":
                 int(position["openTime"]),
+                "takeprofit_milestone":
+                False,
+                "takeprofit_milestone_timestamp":
+                int(position["openTime"]),
                 "fail_type":
                 None
             })
