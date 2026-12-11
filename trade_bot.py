@@ -116,45 +116,41 @@ class TradeBot:
         live_price = self.live_prices[symbol]["mark_price"]
         side = position["side"]
         take_profit = position["take_profit"]
-        break_even_price = position["break_even_price"]
         entry_price = position["entry_price"]
         roundtripped_midway = position["roundtripped_midway"]
 
-        be_threshold = roundtrip_threshold_interpolation(
-            break_even_price, take_profit, TradeBot.BREAK_EVEN_THRESHOLD)
-
-        rt_threshold = roundtrip_threshold_interpolation(
+        rt_price = roundtrip_threshold_interpolation(
             entry_price, take_profit, TradeBot.ROUNDTRIP_THRESHOLD)
 
         is_buy = side == "Buy"
 
         if roundtripped_midway:
 
+            be_price = get_break_even_price(self.session, position)
+
             if is_buy:
-                percentage = min((distance_percentage(rt_threshold, live_price,
-                                                      be_threshold)
-                                  if live_price < rt_threshold else 0), 100)
+                percentage = min(
+                    (distance_percentage(rt_price, live_price, be_price)
+                     if live_price < rt_price else 0), 100)
 
-                failed = lowest_price <= be_threshold
+                failed = lowest_price <= be_price
             else:
-                percentage = min((distance_percentage(rt_threshold, live_price,
-                                                      be_threshold)
-                                  if live_price > rt_threshold else 0), 100)
+                percentage = min(
+                    (distance_percentage(rt_price, live_price, be_price)
+                     if live_price > rt_price else 0), 100)
 
-                failed = highest_price >= be_threshold
+                failed = highest_price >= be_price
 
             store_live_failsafes(symbol, "Roundtrip", percentage)
 
-            # print(f"Roundtrip liveprice: {live_price}, "
-            #       f"break even threshold: {be_threshold}")
-            #print(f"Roundtrip for {symbol} is {round(percentage)}%")
+            print(f"Roundtrip for {symbol} is {round(percentage)}%")
 
             return failed
 
         else:
 
             if is_buy:
-                roundtrip_midway_flagged = highest_price >= rt_threshold
+                roundtrip_midway_flagged = highest_price >= rt_price
                 if roundtrip_midway_flagged:
                     position[
                         "roundtrip_timestamp"] = highest_timestamp + TradeBot.TIMESTAMP_BUFFER
@@ -162,7 +158,7 @@ class TradeBot:
                     print(f"Roundtrip for {symbol} has reached halfway!")
 
             else:
-                roundtrip_midway_flagged = lowest_price <= rt_threshold
+                roundtrip_midway_flagged = lowest_price <= rt_price
                 if roundtrip_midway_flagged:
                     position[
                         "roundtrip_timestamp"] = lowest_timestamp + TradeBot.TIMESTAMP_BUFFER
@@ -170,10 +166,6 @@ class TradeBot:
                     print(f"Roundtrip for {symbol} has reached halfway!")
 
             store_live_failsafes(symbol, "Roundtrip", 0)
-
-            # print(f"Roundtrip liveprice: {live_price}, "
-            #       f"take profit threshold: {rt_threshold}")
-            print(f"Roundtrip for {symbol} is 0%")
 
             return False
 
@@ -193,25 +185,25 @@ class TradeBot:
 
         is_buy = side == "Buy"
 
-        be_threshold = nosedive_threshold_interpolation(
-            entry_price, stop_loss, -TradeBot.BREAK_EVEN_THRESHOLD)
-
-        nd_threshold = nosedive_threshold_interpolation(
+        nd_price = nosedive_threshold_interpolation(
             entry_price, stop_loss, TradeBot.NOSEDIVE_THRESHOLD)
 
         if nosedived_midway:
+
+            be_price = get_break_even_price(self.session, position)
+
             if is_buy:
-                percentage = min((distance_percentage(nd_threshold, live_price,
-                                                      be_threshold)
-                                  if live_price > nd_threshold else 0), 100)
+                percentage = min(
+                    (distance_percentage(nd_price, live_price, be_price)
+                     if live_price > nd_price else 0), 100)
 
-                failed = highest_price >= be_threshold
+                failed = highest_price >= be_price
             else:
-                percentage = min((distance_percentage(nd_threshold, live_price,
-                                                      be_threshold)
-                                  if live_price < nd_threshold else 0), 100)
+                percentage = min(
+                    (distance_percentage(nd_price, live_price, be_price)
+                     if live_price < nd_price else 0), 100)
 
-                failed = lowest_price <= be_threshold
+                failed = lowest_price <= be_price
 
             store_live_failsafes(symbol, "Nosedive", percentage)
 
@@ -221,7 +213,7 @@ class TradeBot:
 
         else:
             if is_buy:
-                nosedive_midway_flagged = lowest_price <= nd_threshold
+                nosedive_midway_flagged = lowest_price <= nd_price
 
                 if nosedive_midway_flagged:
                     position[
@@ -230,7 +222,7 @@ class TradeBot:
                     print(f"Nosedive for {symbol} has reached halfway!")
 
             else:
-                nosedive_midway_flagged = highest_price >= nd_threshold
+                nosedive_midway_flagged = highest_price >= nd_price
 
                 if nosedive_midway_flagged:
                     position[
@@ -240,9 +232,7 @@ class TradeBot:
 
             store_live_failsafes(symbol, "Nosedive", 0)
 
-            # print(f"Nosedive liveprice: {live_price}, "
-            #       f"nosedive threshold: {nd_threshold}")
-            print(f"Nosedive for {symbol} is 0%")
+            #print(f"Nosedive for {symbol} is 0%")
 
             return False
 
@@ -287,13 +277,13 @@ class TradeBot:
                     position["takeprofit_milestone"] = True
                     print(f"Take profit for {symbol} has reached 90%!")
 
-                else:
-                    take_profit_milstone_flagged = lowest_price <= milestone_threshold or live_price <= milestone_threshold
-                    if take_profit_milstone_flagged:
-                        position[
-                            "takeprofit_milestone_timestamp"] = lowest_timestamp + TradeBot.TIMESTAMP_BUFFER
-                        position["roundtripped_midway"] = True
-                        print(f"Take profit for {symbol} has reached 90%!")
+            else:
+                take_profit_milstone_flagged = lowest_price <= milestone_threshold or live_price <= milestone_threshold
+                if take_profit_milstone_flagged:
+                    position[
+                        "takeprofit_milestone_timestamp"] = lowest_timestamp + TradeBot.TIMESTAMP_BUFFER
+                    position["takeprofit_milestone"] = True
+                    print(f"Take profit for {symbol} has reached 90%!")
 
     def analyse_position(self):
 
@@ -322,21 +312,21 @@ class TradeBot:
 
     def calculate_optimum_position(self, funds):
         max_leverage, mmr, mm_deduction, theoretical_quantity = get_position_constraints(
-            self.session, self.live_prices[self.trade["symbol"]]["last_price"],
+            self.session, self.live_prices[self.trade["symbol"]]["mark_price"],
             self.trade["symbol"], self.trade["side"], funds)
         osl = optimum_stop_loss(
-            self.live_prices[self.trade["symbol"]]["last_price"],
+            self.live_prices[self.trade["symbol"]]["mark_price"],
             self.trade["side"], self.trade["trendline"], self.trade["support"],
             self.trade["resistance"], TradeBot.STOP_LOSS_THRESHOLD)
         ol = optimum_leverage(
-            self.live_prices[self.trade["symbol"]]["last_price"], osl,
+            self.live_prices[self.trade["symbol"]]["mark_price"], osl,
             self.trade["side"], max_leverage, mmr, mm_deduction,
             theoretical_quantity)
         oca = optimum_coin_amount(
-            self.live_prices[self.trade["symbol"]]["last_price"], ol, funds,
+            self.live_prices[self.trade["symbol"]]["mark_price"], ol, funds,
             self.trade["side"])
         otp = optimum_take_profit(
-            self.live_prices[self.trade["symbol"]]["last_price"],
+            self.live_prices[self.trade["symbol"]]["mark_price"],
             self.trade["side"], osl)
 
         return osl, ol, oca, otp
@@ -570,12 +560,12 @@ class TradeBot:
                                                 position["side"],
                                                 position["size"],
                                                 position_idx=0), "CLOSE"))
+                            remove_live_failsafes(position["symbol"])
                             ready = wait_for_reversal(self.session,
                                                       position["symbol"])
                             eligible, balance = self.check_account_eligibility(
                                 reverse=True)
                             if eligible and ready:
-                                remove_live_failsafes(position["symbol"])
                                 stop_loss, leverage, coins, take_profit = self.calculate_optimum_position(
                                     balance / 20)
                                 self.finalised_order_ids.append(

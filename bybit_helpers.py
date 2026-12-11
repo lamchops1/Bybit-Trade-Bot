@@ -2,7 +2,8 @@ import time
 
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from decimal import Decimal, ROUND_DOWN
+from decimal import Decimal, ROUND_DOWN, ROUND_CEILING, ROUND_FLOOR
+from pybit.exceptions import InvalidRequestError
 
 reporter = {}
 
@@ -169,6 +170,94 @@ def get_past_low_high_prices(session, symbol, interval, start_time, end_time):
         return None
 
 
+def get_break_even_price(session,
+                         position,
+                         profit_buffer=0.05,
+                         slippage_rate=0.0002):
+    D = Decimal
+
+    symbol = position["symbol"]
+    side = position["side"]
+    qty = D(str(position["size"]))
+    entry = D(str(position["entry_price"]))
+    start_time = int(position["timestamp"])
+    position_idx = int(position["position_idx"])
+
+    executions = []
+
+    response = session.get_executions(category="linear",
+                                      symbol=symbol,
+                                      startTime=start_time,
+                                      endTime=int(time.time() * 1000),
+                                      limit=5)
+
+    if response["retCode"] != 0:
+        raise RuntimeError(response["retMsg"])
+
+    executions = response["result"]["list"]
+
+    trading_fees = D("0")
+
+    for execution in executions:
+        if execution["execType"] != "Trade":
+            continue
+        if int(execution.get("positionIdx", 0)) != position_idx:
+            continue
+
+        trading_fees += D(str(execution["execFee"]))
+
+    funding_fees = D("0")
+
+    response = session.get_transaction_log(category="linear",
+                                           symbol=symbol,
+                                           startTime=start_time,
+                                           endTime=int(time.time() * 1000),
+                                           limit=5)
+
+    if response["retCode"] != 0:
+        raise RuntimeError(response["retMsg"])
+
+    records = response["result"]["list"]
+
+    for record in records:
+        if record["type"] == "FUNDING":
+            funding_fees += D(str(record["cashFlow"]))
+
+    response = session.get_fee_rates(category="linear", symbol=symbol)
+    if response["retCode"] != 0:
+        raise RuntimeError(response["retMsg"])
+
+    taker_rate = D(str(response["result"]["list"][0]["takerFeeRate"]))
+
+    buffer = D(str(profit_buffer))
+    slippage = D(str(slippage_rate))
+
+    required_recovery = (qty * entry + trading_fees - funding_fees + buffer)
+
+    if side == "Buy":
+        denominator = (qty * (D("1") - slippage) * (D("1") - taker_rate))
+        exit_price = required_recovery / denominator
+    else:
+        denominator = (qty * (D("1") + slippage) * (D("1") + taker_rate))
+        exit_price = required_recovery / denominator
+
+    response = session.get_instruments_info(category="linear", symbol=symbol)
+
+    if response["retCode"] != 0:
+        raise RuntimeError(response["retMsg"])
+
+    tick_size = D(str(
+        response["result"]["list"][0]["priceFilter"]["tickSize"]))
+
+    rounding = (ROUND_CEILING if side == "Buy" else ROUND_FLOOR)
+
+    exit_price = (
+        (exit_price / tick_size).to_integral_value(rounding=rounding) *
+        tick_size)
+
+    return float(exit_price)
+
+
 def modify_stop_loss(session, symbol, liquidation_price, entry_price):
     try:
         liquidation_price = Decimal(str(liquidation_price))
@@ -300,12 +389,7 @@ def open_position(session,
         if response["retCode"] != 0:
             raise Exception(response["retMsg"])
 
-        leverage_response = session.set_leverage(category="linear",
-                                                 symbol=symbol,
-                                                 buyLeverage=str(leverage),
-                                                 sellLeverage=str(leverage))
-        if leverage_response["retCode"] != 0:
-            raise Exception(leverage_response["retMsg"])
+        set_leverage(session, symbol, leverage)
 
         info = session.get_instruments_info(category="linear", symbol=symbol)
         if info["retCode"] != 0:
@@ -348,6 +432,20 @@ def open_position(session,
 
     except Exception as e:
         raise RuntimeError(f"Failed to open position : {e}") from e
+
+
+def set_leverage(session, symbol, leverage):
+    try:
+        session.set_leverage(category="linear",
+                             symbol=symbol,
+                             buyLeverage=str(leverage),
+                             sellLeverage=str(leverage))
+
+    except InvalidRequestError as e:
+        if "ErrCode: 110043" in str(e):
+            print("Leverage already set! Continuing with opening trade.")
+        else:
+            raise
 
 
 def wait_for_reversal(session, symbol, position_idx=0, timeout=10):
@@ -506,15 +604,13 @@ def get_execution_overview(session, order_id, order_status, balance, positions,
             currency = symbol.removesuffix("USDT")
             quantity = opened_order["size"]
             if side == "Buy":
-                rtr_profit = round((entry_price - stop_loss) * 0.75 * quantity,
-                                   4)
+                rtr_profit = round((entry_price - stop_loss) * quantity, 4)
                 stop_loss_loss = round((stop_loss - entry_price) * quantity, 4)
                 funds = round(
                     (quantity * entry_price) / (0.9174312 * leverage), 3)
 
             else:
-                rtr_profit = round((stop_loss - entry_price) * 0.75 * quantity,
-                                   4)
+                rtr_profit = round((stop_loss - entry_price) * quantity, 4)
                 stop_loss_loss = round((entry_price - stop_loss) * quantity, 4)
                 funds = round((quantity * entry_price) / (1 * leverage), 3)
 
@@ -533,7 +629,7 @@ def get_execution_overview(session, order_id, order_status, balance, positions,
                     f"☠️ Liquidation Price: {liquidation_price} USDT\n"
                     f"⚖ Quantity: {quantity} {currency}\n"
                     f"🕒 Time: {time} VIC Time\n"
-                    f"1️ 0.75 RTR Profit: ${rtr_profit} USD\n"
+                    f"1️ 1.0 RTR Profit: ${rtr_profit} USD\n"
                     f"🚫 Stop Loss: ${stop_loss_loss} USD\n\n"
                     f"===========================\n"
                     f"🤑 Total Balance: ${total_balance} USD 🤑\n"
