@@ -232,12 +232,12 @@ def get_break_even_price(session,
     buffer = D(str(profit_buffer))
     slippage = D(str(slippage_rate))
 
-    required_recovery = (qty * entry + trading_fees - funding_fees + buffer)
-
     if side == "Buy":
+        required_recovery = qty * entry + trading_fees - funding_fees + buffer
         denominator = (qty * (D("1") - slippage) * (D("1") - taker_rate))
         exit_price = required_recovery / denominator
     else:
+        required_recovery = qty * entry - trading_fees + funding_fees - buffer
         denominator = (qty * (D("1") + slippage) * (D("1") + taker_rate))
         exit_price = required_recovery / denominator
 
@@ -258,13 +258,29 @@ def get_break_even_price(session,
     return float(exit_price)
 
 
-def modify_stop_loss(session, symbol, liquidation_price, entry_price):
+def modify_stop_loss(session, side, symbol, liquidation_price, entry_price):
     try:
         liquidation_price = Decimal(str(liquidation_price))
         entry_price = Decimal(str(entry_price))
 
         stop_loss = liquidation_price + (entry_price -
                                          liquidation_price) * Decimal("0.03")
+
+        instrument = session.get_instruments_info(category="linear",
+                                                  symbol=symbol)
+
+        if instrument["retCode"] != 0:
+            raise RuntimeError(instrument)
+
+        tick_size = Decimal(
+            instrument["result"]["list"][0]["priceFilter"]["tickSize"])
+
+        rounding = (ROUND_CEILING if side == "Buy" else ROUND_FLOOR)
+
+        stop_loss = (
+            (stop_loss / tick_size).to_integral_value(rounding=rounding) *
+            tick_size)
+
         response = session.set_trading_stop(category="linear",
                                             symbol=symbol,
                                             tpslMode="Full",

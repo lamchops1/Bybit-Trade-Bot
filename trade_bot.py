@@ -491,14 +491,15 @@ class TradeBot:
             symbol = position["symbol"]
 
             ok_stop_loss_long = position["side"] == "Buy" and position[
-                "stop_loss"] > position["liquidation_price"]
+                "stop_loss"] >= position["liquidation_price"]
             ok_stop_loss_short = position["side"] == "Sell" and position[
-                "stop_loss"] < position["liquidation_price"]
+                "stop_loss"] <= position["liquidation_price"]
 
             if ok_stop_loss_long or ok_stop_loss_short:
                 continue
             else:
-                modify_stop_loss(self.session, position["symbol"],
+                modify_stop_loss(self.session, position["side"],
+                                 position["symbol"],
                                  position["liquidation_price"],
                                  position["entry_price"])
                 stop_loss_modified = True
@@ -530,7 +531,6 @@ class TradeBot:
             match self.bot:
 
                 case State.MONITORING:
-
                     if self.open_position:
                         self.bot = State.OPENING
                         continue
@@ -672,10 +672,11 @@ class TradeBot:
 
 
 # STRAGETY:
-# If coin is bought, close at sell signal if sell signal comes first before anything else
-# If coin is rising after buy and exceeds 75% of 1.0 rtr then starts coming down, close trade if break even price is hit
+# If coin is bought, accept take profit at 1.0 rtr
+# If coin is bought, accept reverse signal if reverse signal comes first before anything else
+# If coin is rising after buy and exceeds 32% of 1.0 rtr then starts coming down, close trade if break even price is hit
+# If coin is falling after buy and exceeds 50% of 1.0 rtr then starts rising, close trade if break even price is hit
 # If coin is falling after buy and continues to fall, accept stop loss
-# If coin is falling after buy and exceeds 40% of 1.0 rtr then starts rising, close trade if break even price is hit
 
 # QUEUE:
 # self.live_order_queue.put(order) adds a task and increments unfailed_tasks.
