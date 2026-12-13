@@ -51,8 +51,8 @@ def optimum_coin_amount(buy_price, leverage, funds, side):
         return (1.0 * leverage * funds) / buy_price
 
 
-def optimum_take_profit(buy_price, side, stop_loss):
+def optimum_take_profit(buy_price, side, stop_loss, threshold):
     if side == "Buy":
-        return buy_price + (buy_price - stop_loss)
+        return buy_price + (buy_price - stop_loss) * threshold
     else:
-        return buy_price - (stop_loss - buy_price)
+        return buy_price - (stop_loss - buy_price) * threshold

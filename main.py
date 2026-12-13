@@ -45,6 +45,8 @@ def main():
     ngrok_process = None
     bot = None
 
+    sync_clock()
+
     try:
         server.start_webhook()
         ngrok_process = server.start_ngrok()

@@ -1,9 +1,38 @@
 import time
+import platform
+import subprocess
+import ctypes
+import os
+import sys
 
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from decimal import Decimal, ROUND_DOWN, ROUND_CEILING, ROUND_FLOOR
 from pybit.exceptions import InvalidRequestError
+
+
+def sync_clock():
+    if platform.system() == "Windows":
+        print("Checking Windows Time Service...")
+
+        subprocess.run(["sc", "query", "W32Time"],
+                       stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL)
+
+        print("Windows Time Service is running.")
+
+        result = subprocess.run(["w32tm", "/resync"],
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL,
+                                timeout=5)
+
+        if result.returncode == 0:
+            print("Clock successfully synchronised!")
+            return True
+
+        print("Clock synchronisation failed.")
+        return False
+
 
 reporter = {}
 
@@ -64,7 +93,8 @@ def get_positions(session):
                 "unrealised_pnl":
                 float(position["unrealisedPnl"]),
                 "break_even_price":
-                float(position["breakEvenPrice"]),
+                get_break_even_price(session, position),
+                # float(position["breakEvenPrice"]),
                 "stop_loss":
                 float(position["stopLoss"]),
                 "take_profit":
@@ -77,10 +107,16 @@ def get_positions(session):
                 False,
                 "failed":
                 False,
+                "roundtrip_threshold":
+                None,
                 "roundtripped_midway":
+                False,
+                "roundtripped_confirm":
                 False,
                 "roundtrip_timestamp":
                 int(position["openTime"]),
+                "nosedive_threshold":
+                None,
                 "nosedived_midway":
                 False,
                 "nosedive_timestamp":
@@ -179,9 +215,13 @@ def get_break_even_price(session,
     symbol = position["symbol"]
     side = position["side"]
     qty = D(str(position["size"]))
-    entry = D(str(position["entry_price"]))
-    start_time = int(position["timestamp"])
-    position_idx = int(position["position_idx"])
+    entry = D(
+        str(position["entry_price"] if "entry_price" in
+            position else position["avgPrice"]))
+    start_time = int(position["timestamp"] if "timestamp" in
+                     position else position["openTime"])
+    position_idx = int(position["position_idx"] if "position_idx" in
+                       position else position["positionIdx"])
 
     executions = []
 
@@ -295,6 +335,53 @@ def modify_stop_loss(session, side, symbol, liquidation_price, entry_price):
             f"Failed to modify the stop loss of {symbol}: {e}") from e
 
 
+def modify_take_profit(session, side, symbol, original_take_profit,
+                       break_even_price, stop_loss, threshold):
+    try:
+        break_even_price = Decimal(str(break_even_price))
+        stop_loss = Decimal(str(stop_loss))
+        threshold = Decimal(str(threshold))
+        original_take_profit = Decimal(str(original_take_profit))
+
+        if side == "Buy":
+            take_profit = break_even_price + (break_even_price -
+                                              stop_loss) * threshold
+            rounding = ROUND_CEILING
+        else:
+            take_profit = break_even_price - (stop_loss -
+                                              break_even_price) * threshold
+            rounding = ROUND_FLOOR
+
+        instrument = session.get_instruments_info(category="linear",
+                                                  symbol=symbol)
+        if instrument["retCode"] != 0:
+            raise RuntimeError(instrument)
+
+        tick_size = Decimal(
+            instrument["result"]["list"][0]["priceFilter"]["tickSize"])
+
+        new_take_profit = (
+            (take_profit / tick_size).to_integral_value(rounding=rounding) *
+            tick_size)
+
+        if new_take_profit != original_take_profit:
+            response = session.set_trading_stop(category="linear",
+                                                symbol=symbol,
+                                                tpslMode="Full",
+                                                positionIdx=0,
+                                                takeProfit=str(take_profit))
+            if response["retCode"] != 0:
+                raise RuntimeError(response)
+
+            return response
+
+        return False
+
+    except Exception as e:
+        raise RuntimeError(
+            f"Failed to modify the take profit of {symbol}: {e}") from e
+
+
 def check_autoclosed_order_id(session, positions, max_positions):
     try:
         response = session.get_closed_pnl(category="linear",
@@ -315,8 +402,8 @@ def check_autoclosed_order_id(session, positions, max_positions):
                         and closed_order["side"] != position["side"]
                         and int(closed_order["createdTime"])
                         >= position["timestamp"]):
-                    autoclosed_orders.append(
-                        (closed_order["orderId"], "CLOSE"))
+                    autoclosed_orders.append((closed_order["orderId"],
+                                              position["stop_loss"], "CLOSE"))
 
         return autoclosed_orders
 
@@ -514,8 +601,8 @@ def get_position_constraints(session, entry_price, symbol, side, funds):
         raise RuntimeError(f"Failed to validate position : {e}") from e
 
 
-def get_execution_overview(session, order_id, order_status, balance, positions,
-                           max_positions):
+def get_execution_overview(session, order_id, stop_loss, order_status, balance,
+                           positions, max_positions):
 
     open_positions = len(positions)
     total_balance = round(float(balance["equity"]), 3)
@@ -560,6 +647,8 @@ def get_execution_overview(session, order_id, order_status, balance, positions,
             time = datetime.fromtimestamp(
                 int(int(closed_order["updatedTime"])) / 1000,
                 tz=ZoneInfo("Australia/Melbourne"))
+            closed_rtr = round(
+                (exit_price - entry_price) / (entry_price - stop_loss), 2)
 
             if side == "Buy":
                 funds = round(
@@ -579,8 +668,9 @@ def get_execution_overview(session, order_id, order_status, balance, positions,
                     f"🏷️ Side: {side}\n"
                     f"⚡ Leverage: {leverage}x\n"
                     f"💳 Money Spent: ${funds} USD\n"
-                    f"🏁 Entry Price: {entry_price} USDT\n"
-                    f"🏆 Exit Price: {exit_price} USDT\n"
+                    f"🏁 Entry Price: ${entry_price} USDT\n"
+                    f"🏆 Exit Price: ${exit_price} USDT\n"
+                    f"📏 Closed RTR: {closed_rtr}x\n"
                     f"⚖ Quantity: {quantity} {currency}\n"
                     f"🕒 Time: {time} VIC Time\n\n"
                     f"===========================\n"
@@ -615,10 +705,15 @@ def get_execution_overview(session, order_id, order_status, balance, positions,
             side = opened_order["side"]
             leverage = opened_order["leverage"]
             entry_price = opened_order["entry_price"]
+            take_profit = opened_order["take_profit"]
             stop_loss = opened_order["stop_loss"]
             liquidation_price = opened_order["liquidation_price"]
+            break_even_price = opened_order["break_even_price"]
+            roundtrip_threshold = opened_order["roundtrip_threshold"]
+            nosedive_threshold = opened_order["nosedive_threshold"]
             currency = symbol.removesuffix("USDT")
             quantity = opened_order["size"]
+
             if side == "Buy":
                 rtr_profit = round((entry_price - stop_loss) * quantity, 4)
                 stop_loss_loss = round((stop_loss - entry_price) * quantity, 4)
@@ -640,9 +735,13 @@ def get_execution_overview(session, order_id, order_status, balance, positions,
                     f"🏷️ Side: {side}\n"
                     f"⚡ Leverage: {leverage}x\n"
                     f"💳 Money Spent: ${funds} USD\n"
-                    f"🏁 Entry Price: {entry_price} USDT\n"
-                    f"🛑 Stop Loss Price: {stop_loss} USDT\n"
-                    f"☠️ Liquidation Price: {liquidation_price} USDT\n"
+                    f"🏁 Entry Price: ${entry_price} USDT\n"
+                    f"📈 Take Profit: ${take_profit} USDT\n"
+                    f"🛑 Stop Loss Price: ${stop_loss} USDT\n"
+                    f"😐 Break Even Price: ${break_even_price} USDT\n"
+                    f"☠️ Liquidation Price: ${liquidation_price} USDT\n"
+                    f"⭕ Roundtrip Threshold: ${roundtrip_threshold} USDT\n"
+                    f"👃 Nosedive Threshold: ${nosedive_threshold} USDT\n"
                     f"⚖ Quantity: {quantity} {currency}\n"
                     f"🕒 Time: {time} VIC Time\n"
                     f"1️ 1.0 RTR Profit: ${rtr_profit} USD\n"
@@ -770,7 +869,9 @@ def get_live_positions(session):
             stop_loss = float(position["stopLoss"])
             qty = float(position["size"])
             buy_price = float(position["avgPrice"])
+            take_profit = position["takeProfit"]
             liquidation_price = float(position["liqPrice"])
+            break_even_price = get_break_even_price(session, position)
 
             live_positions.append(
                 f"💰 Symbol: {symbol}\n"
@@ -778,7 +879,9 @@ def get_live_positions(session):
                 f"⚡ Leverage: {leverage}x\n"
                 f"🏁 Entry Price: ${buy_price} USD\n"
                 f"💲 Live Price: ${current_price} USD\n"
+                f"📈 Take Profit: ${take_profit} USD\n"
                 f"🛑 Stop Loss: ${stop_loss} USD\n"
+                f"😐 Break Even Price: ${break_even_price} USD\n"
                 f"☠️ Liquidation Price: ${liquidation_price} USD\n"
                 f"⚖ Quantity: {qty}\n\n\n")
 
