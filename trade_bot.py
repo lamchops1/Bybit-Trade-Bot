@@ -25,7 +25,7 @@ class TradeBot:
     TIMESTAMP_BUFFER = 1 * 60 * 1000
     TAKE_PROFIT_MILESTONE_THRESHOLD = 0.83
     TAKE_PROFIT_FAILSAFE_THRESHOLD = 0.75
-    TAKE_PROFIT_THRESHOLD = 0.75
+    TAKE_PROFIT_THRESHOLD = 1
     STOP_LOSS_THRESHOLD = 1
     ROUNDTRIP_THRESHOLD = 0.32
     NOSEDIVE_THRESHOLD = 0.5
@@ -537,6 +537,10 @@ class TradeBot:
         take_profit_modified = False
 
         for position in self.current_positions:
+
+            if float(position["size"]) <= 0:
+                continue
+
             symbol = position["symbol"]
 
             ok_stop_loss_long = position["side"] == "Buy" and position[
@@ -550,22 +554,10 @@ class TradeBot:
                                     position["liquidation_price"],
                                     position["entry_price"]):
                     stop_loss_modified = True
-                print(
-                    f"Coin {symbol} did not have a safe stop loss and was modified!"
-                )
-                time.sleep(0.5)
-
-            print("Side: ", position["side"], "break_even_price",
-                  position["break_even_price"], "stop_loss",
-                  position["stop_loss"], "break_even_price - stop_loss ",
-                  position["break_even_price"] - position["stop_loss"],
-                  "take_profit - break_even_price",
-                  position["take_profit"] - position["break_even_price"])
-            print("Side: ", position["side"],
-                  "break_even_price - take_profit ",
-                  position["break_even_price"] - position["take_profit"],
-                  "stop_loss - break_even_price",
-                  position["stop_loss"] - position["break_even_price"])
+                    print(
+                        f"Coin {symbol} did not have a safe stop loss and was modified!"
+                    )
+                time.sleep(0.1)
 
             ok_take_profit_long = position["side"] == "Buy" and (
                 position["break_even_price"] - position["stop_loss"]
@@ -583,10 +575,10 @@ class TradeBot:
                                       position["stop_loss"],
                                       TradeBot.TAKE_PROFIT_THRESHOLD):
                     take_profit_modified = True
-                print(
-                    f"Coin {symbol} did not have a 1.0 RTR take profit and was modified!"
-                )
-                time.sleep(0.5)
+                    print(
+                        f"Coin {symbol} did not have a 1.0 RTR take profit and was modified!"
+                    )
+                time.sleep(0.1)
 
         return stop_loss_modified or take_profit_modified
 

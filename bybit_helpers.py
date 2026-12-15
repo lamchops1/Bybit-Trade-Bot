@@ -365,11 +365,12 @@ def modify_take_profit(session, side, symbol, original_take_profit,
             tick_size)
 
         if new_take_profit != original_take_profit:
-            response = session.set_trading_stop(category="linear",
-                                                symbol=symbol,
-                                                tpslMode="Full",
-                                                positionIdx=0,
-                                                takeProfit=str(take_profit))
+            response = session.set_trading_stop(
+                category="linear",
+                symbol=symbol,
+                tpslMode="Full",
+                positionIdx=0,
+                takeProfit=str(new_take_profit))
             if response["retCode"] != 0:
                 raise RuntimeError(response)
 
@@ -715,13 +716,15 @@ def get_execution_overview(session, order_id, stop_loss, order_status, balance,
             quantity = opened_order["size"]
 
             if side == "Buy":
-                rtr_profit = round((entry_price - stop_loss) * quantity, 4)
+                rtr_profit = round((break_even_price - stop_loss) * quantity,
+                                   4)
                 stop_loss_loss = round((stop_loss - entry_price) * quantity, 4)
                 funds = round(
                     (quantity * entry_price) / (0.9174312 * leverage), 3)
 
             else:
-                rtr_profit = round((stop_loss - entry_price) * quantity, 4)
+                rtr_profit = round((stop_loss - break_even_price) * quantity,
+                                   4)
                 stop_loss_loss = round((entry_price - stop_loss) * quantity, 4)
                 funds = round((quantity * entry_price) / (1 * leverage), 3)
 
