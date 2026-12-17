@@ -2,6 +2,7 @@ import os
 import time
 import requests
 import threading
+import subprocess
 
 from bybit_helpers import *
 
@@ -33,6 +34,22 @@ def send(message, chat_id=None):
     except requests.exceptions.RequestException as e:
         print(f"Telegram send error: {e}")
         return False
+
+
+def restart_bot(chat_id):
+    try:
+        send("Restarting Bybit Trade Bot...", chat_id)
+
+        subprocess.Popen(
+            ["sudo", "-n", "/usr/bin/systemctl", "restart", "bybitbot"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True)
+
+    except Exception as e:
+        print(f"Bot restart error: {e}")
+        send(f"Failed to restart bot!", chat_id)
 
 
 def handle_message(bybit_session, message, chat_id):
@@ -75,6 +92,9 @@ def handle_message(bybit_session, message, chat_id):
                 online_check.append(f"{thread} is ONLINE ✔️\n\n")
         send("".join(online_check), chat_id)
 
+    elif command == "/restart":
+        restart_bot(chat_id)
+
     elif command.startswith("/") and chat_id in pending_close:
         symbol = command[1:].upper()
 
@@ -90,7 +110,8 @@ def handle_message(bybit_session, message, chat_id):
                         "/summary - Get a live account summary\n"
                         "/positions - Get details of your open positions\n"
                         "/close - Manually close a position\n"
-                        "/online - Check if your bot is online")
+                        "/online - Check if your bot is online\n"
+                        "/restart - Restart the trading bot")
 
         send(help_message, chat_id)
 
@@ -115,6 +136,10 @@ def register_commands():
         {
             "command": "online",
             "description": "Check if tradebot is online"
+        },
+        {
+            "command": "restart",
+            "description": "Restart the tradebot"
         },
         {
             "command": "help",

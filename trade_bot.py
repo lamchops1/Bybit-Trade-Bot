@@ -332,8 +332,6 @@ class TradeBot:
                       f"\nNew trailing TP: {trailing_rtr:.2f}\n")
 
         active_rtr = position["current_take_profit_rtr"]
-        print("Coin: ", position["symbol"], "Current Highest RTR: ",
-              highest_rtr, "Current Active RTR Failsafe: ", active_rtr)
 
         if active_rtr is None:
             return False
@@ -491,8 +489,6 @@ class TradeBot:
         if not position_exists and position["side"] != "Take Profit":
             self.incoming_trade_queue.put(self.trade)
             self.open_position = True
-        else:
-            print(f"Position already exists for {trade['symbol']}!")
 
     def initialise_manager(self):
         self.position_manager_thread = threading.Thread(
