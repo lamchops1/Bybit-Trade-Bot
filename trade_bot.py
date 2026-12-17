@@ -488,7 +488,7 @@ class TradeBot:
                         self.reverse_position = True
                         break
 
-        if not position_exists:
+        if not position_exists and position["side"] != "Take Profit":
             self.incoming_trade_queue.put(self.trade)
             self.open_position = True
         else:
