@@ -10,6 +10,10 @@ def take_profit_threshold_interpolation(entry_price, take_profit, threshold):
     return entry_price + (take_profit - entry_price) * threshold
 
 
+def risk_to_reward_calculation(break_even_price, stop_loss, current_price):
+    return (current_price - break_even_price) / (break_even_price - stop_loss)
+
+
 def price_percentage(current_price, target_price):
     return (current_price / target_price) * 100
 

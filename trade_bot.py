@@ -7,6 +7,7 @@ from enum import Enum, auto
 
 import threading
 import queue
+import math
 import time
 
 
@@ -23,13 +24,10 @@ class TradeBot:
     MAX_POSITIONS = 8
     INTERVAL = 1  # Only working with 1 minute charts
     TIMESTAMP_BUFFER = 1 * 60 * 1000
-    TAKE_PROFIT_MILESTONE_THRESHOLD = 0.83
-    TAKE_PROFIT_FAILSAFE_THRESHOLD = 0.75
-    TAKE_PROFIT_THRESHOLD = 1
+    TAKE_PROFIT_THRESHOLD = 2.5
     STOP_LOSS_THRESHOLD = 1
-    ROUNDTRIP_THRESHOLD = 0.32
+    ROUNDTRIP_THRESHOLD = 0.3
     NOSEDIVE_THRESHOLD = 0.5
-    BREAK_EVEN_THRESHOLD = 0.03
 
     def __init__(self, session):
         self.session = session
@@ -40,6 +38,7 @@ class TradeBot:
         initialise_excel(round(float(self.balance["equity"]), 3))
 
         self.open_position = False
+        self.close_position = False
         self.update_position = False
         self.reverse_position = False
 
@@ -75,7 +74,7 @@ class TradeBot:
 
         symbol = position["symbol"]
 
-        if time.time() - self.fail_safe_last_check.get(symbol, 0) < 15:
+        if time.time() - self.fail_safe_last_check.get(symbol, 0) < 10:
             return False
 
         end_time = get_current_time(self.session)
@@ -124,7 +123,6 @@ class TradeBot:
                     take_profit_data["lowest_timestamp"],
                     take_profit_data["highest_timestamp"]):
                 position["fail_type"] = "CLOSE"
-                print(f"Take profit has been cut to 0.75 RTR on {symbol}!")
                 return True
 
     def check_roundtrip(self, position, lowest_price, highest_price,
@@ -293,52 +291,70 @@ class TradeBot:
                                     highest_timestamp):
 
         symbol = position["symbol"]
+
         if symbol not in self.live_prices:
             return False
 
         live_price = self.live_prices[symbol]["last_price"]
         side = position["side"]
         take_profit = position["take_profit"]
-        entry_price = position["entry_price"]
+        stop_loss = position["stop_loss"]
         break_even_price = position["break_even_price"]
-        take_profit_milestone = position["takeprofit_milestone"]
-
-        take_profit_failsafe = take_profit_threshold_interpolation(
-            break_even_price, take_profit,
-            TradeBot.TAKE_PROFIT_FAILSAFE_THRESHOLD)
-
-        milestone_threshold = take_profit_threshold_interpolation(
-            break_even_price, take_profit,
-            TradeBot.TAKE_PROFIT_MILESTONE_THRESHOLD)
 
         is_buy = side == "Buy"
 
-        if take_profit_milestone:
+        current_rtr = risk_to_reward_calculation(break_even_price, stop_loss,
+                                                 live_price)
+        historical_rtr = risk_to_reward_calculation(break_even_price,
+                                                    stop_loss, highest_price)
 
-            if is_buy:
-                close = lowest_price <= take_profit_failsafe or live_price <= take_profit_failsafe
-            else:
-                close = highest_price >= take_profit_failsafe or live_price >= take_profit_failsafe
+        highest_rtr = max(position["highest_rtr"], current_rtr, historical_rtr)
 
-            return close
+        position["highest_rtr"] = highest_rtr
 
+        if highest_rtr >= 0.45:
+            milestone = (math.floor((highest_rtr - 0.45) / 0.3) * 0.3 + 0.45)
+
+            trailing_rtr = milestone - 0.3
+            active_rtr = position["current_take_profit_rtr"]
+
+            if active_rtr is None or trailing_rtr > active_rtr:
+
+                position["current_take_profit_rtr"] = trailing_rtr
+
+                position["takeprofit_milestone_timestamp"] = (
+                    highest_timestamp if is_buy else
+                    lowest_timestamp) + TradeBot.TIMESTAMP_BUFFER
+
+                print(f"\nTake profit milestone reached on {symbol}!"
+                      f"\nHighest RTR: {highest_rtr:.2f}"
+                      f"\nMilestone: {milestone:.2f}"
+                      f"\nNew trailing TP: {trailing_rtr:.2f}\n")
+
+        active_rtr = position["current_take_profit_rtr"]
+        print("Coin: ", position["symbol"], "Current Highest RTR: ",
+              highest_rtr, "Current Active RTR Failsafe: ", active_rtr)
+
+        if active_rtr is None:
+            return False
+
+        take_profit_failsafe = take_profit_threshold_interpolation(
+            break_even_price, take_profit, active_rtr)
+
+        if is_buy:
+            close = (lowest_price <= take_profit_failsafe
+                     or live_price <= take_profit_failsafe)
         else:
+            close = (highest_price >= take_profit_failsafe
+                     or live_price >= take_profit_failsafe)
 
-            if is_buy:
-                take_profit_milestone_flagged = highest_price >= milestone_threshold or live_price >= milestone_threshold
-                if take_profit_milestone_flagged:
-                    position[
-                        "takeprofit_milestone_timestamp"] = highest_timestamp + TradeBot.TIMESTAMP_BUFFER
-                    position["takeprofit_milestone"] = True
-                    print(f"Take profit for {symbol} has reached 90%!")
+        if close:
+            print(f"\nTrailing take profit triggered on {symbol}!"
+                  f"\nHighest RTR: {highest_rtr:.2f}"
+                  f"\nClosing RTR: {active_rtr:.2f}"
+                  f"\nClosing price threshold: {take_profit_failsafe}\n")
 
-            else:
-                take_profit_milestone_flagged = lowest_price <= milestone_threshold or live_price <= milestone_threshold
-                if take_profit_milestone_flagged:
-                    position[
-                        "takeprofit_milestone_timestamp"] = lowest_timestamp + TradeBot.TIMESTAMP_BUFFER
-                    position["takeprofit_milestone"] = True
-                    print(f"Take profit for {symbol} has reached 90%!")
+        return close
 
     def check_account_eligibility(self, reverse=False):
         balance = float(get_balance(self.session)["wallet_balance"])
@@ -382,6 +398,7 @@ class TradeBot:
         self.finalised_order_ids.remove((order_id, stop_loss, order_status))
         self.update_position = False
         self.open_position = False
+        self.close_position = False
         self.reverse_position = False
         self.trade = None
         self.live_order_queue.task_done()
@@ -458,12 +475,18 @@ class TradeBot:
                 position_exists = True
 
                 if position["side"] != trade["side"]:
-                    print(
-                        "Coin is found in opposite direction, preparing to reverse position!"
-                    )
                     self.incoming_trade_queue.put(self.trade)
-                    self.reverse_position = True
-                    break
+
+                    if position["side"] == "Take Profit":
+                        print("Coin has reached take profit! Ready to close!")
+                        self.close_position = True
+                        break
+                    else:
+                        print(
+                            "Coin is found in opposite direction, preparing to reverse position!"
+                        )
+                        self.reverse_position = True
+                        break
 
         if not position_exists:
             self.incoming_trade_queue.put(self.trade)
@@ -534,7 +557,7 @@ class TradeBot:
     def validate_position(self):
 
         stop_loss_modified = False
-        take_profit_modified = False
+        #take_profit_modified = False
 
         for position in self.current_positions:
 
@@ -559,28 +582,30 @@ class TradeBot:
                     )
                 time.sleep(0.1)
 
-            ok_take_profit_long = position["side"] == "Buy" and (
-                position["break_even_price"] - position["stop_loss"]
-                == position["take_profit"] - position["break_even_price"])
+            # ok_take_profit_long = position["side"] == "Buy" and (
+            #     position["break_even_price"] - position["stop_loss"]
+            #     == position["take_profit"] - position["break_even_price"])
 
-            ok_take_profit_short = position["side"] == "Sell" and (
-                position["break_even_price"] - position["take_profit"]
-                == position["stop_loss"] - position["break_even_price"])
+            # ok_take_profit_short = position["side"] == "Sell" and (
+            #     position["break_even_price"] - position["take_profit"]
+            #     == position["stop_loss"] - position["break_even_price"])
 
-            if not (ok_take_profit_long or ok_take_profit_short):
-                if modify_take_profit(self.session, position["side"],
-                                      position["symbol"],
-                                      position["take_profit"],
-                                      position["break_even_price"],
-                                      position["stop_loss"],
-                                      TradeBot.TAKE_PROFIT_THRESHOLD):
-                    take_profit_modified = True
-                    print(
-                        f"Coin {symbol} did not have a 1.0 RTR take profit and was modified!"
-                    )
-                time.sleep(0.1)
+            # if not (ok_take_profit_long or ok_take_profit_short):
+            #     if modify_take_profit(self.session, position["side"],
+            #                           position["symbol"],
+            #                           position["take_profit"],
+            #                           position["break_even_price"],
+            #                           position["stop_loss"],
+            #                           TradeBot.TAKE_PROFIT_THRESHOLD):
+            #         take_profit_modified = True
+            #         print(
+            #             f"Coin {symbol} did not have a 1.0 RTR take profit and was modified!"
+            #         )
+            #     time.sleep(0.1)
 
-        return stop_loss_modified or take_profit_modified
+        # return stop_loss_modified or take_profit_modified
+
+        return stop_loss_modified
 
     def run(self):
         self.run_bot_thread = threading.Thread(target=self.run_bot,
@@ -605,6 +630,9 @@ class TradeBot:
                 case State.MONITORING:
                     if self.open_position:
                         self.bot = State.OPENING
+                        continue
+                    if self.close_position:
+                        self.bot = State.CLOSING
                         continue
                     if self.reverse_position:
                         self.bot = State.REVERSING

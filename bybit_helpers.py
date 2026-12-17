@@ -7,7 +7,7 @@ import sys
 
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from decimal import Decimal, ROUND_DOWN, ROUND_CEILING, ROUND_FLOOR
+from decimal import Decimal, ROUND_DOWN, ROUND_UP, ROUND_CEILING, ROUND_FLOOR
 from pybit.exceptions import InvalidRequestError
 
 
@@ -121,8 +121,10 @@ def get_positions(session):
                 False,
                 "nosedive_timestamp":
                 int(position["openTime"]),
-                "takeprofit_milestone":
-                False,
+                "highest_rtr":
+                0.0,
+                "current_take_profit_rtr":
+                None,
                 "takeprofit_milestone_timestamp":
                 int(position["openTime"]),
                 "fail_type":
@@ -515,6 +517,26 @@ def open_position(session,
                   f"Bybit minimum ({min_qty}). Skipping trade.")
             return "no-trade-dummy-order-id"
 
+        min_notional = Decimal("5.0")
+        safety_margin = Decimal("1.02")
+
+        price = Decimal(str(get_price(session, symbol)["last_price"]))
+
+        order_value = qty * price
+        if order_value < min_notional:
+            required_qty = (min_notional * safety_margin) / price
+
+            required_qty = (required_qty /
+                            step).to_integral_value(rounding=ROUND_UP) * step
+
+            print(f"Order value too small: {order_value:.4f} USDT")
+            print(f"Required quantity: {required_qty}")
+            print("Skipping trade due to insufficient order value.")
+            return "no-trade-dummy-order-id"
+
+        print("Final quantity:", qty)
+        print("Estimated order value:", order_value)
+
         response = session.place_order(
             category="linear",
             symbol=symbol,
@@ -723,8 +745,7 @@ def get_execution_overview(session, order_id, stop_loss, order_status, balance,
                     (quantity * entry_price) / (0.9174312 * leverage), 3)
 
             else:
-                rtr_profit = round((stop_loss - break_even_price) * quantity,
-                                   4)
+                rtr_profit = round((stop_loss - entry_price) * quantity, 4)
                 stop_loss_loss = round((entry_price - stop_loss) * quantity, 4)
                 funds = round((quantity * entry_price) / (1 * leverage), 3)
 

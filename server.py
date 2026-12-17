@@ -216,3 +216,6 @@ def stop_heartbeat():
 
 
 # ssh -i 'C:\Users\David\Documents\Home Engineering Projects\Bybit Trade Bot\keys\ssh-key-2026-11-28.key' ubuntu@161.33.74.215
+# Get-CimInstance Win32_Process -Filter "name = 'python.exe'"
+# Get-CimInstance Win32_Process -Filter "name = 'ngrok.exe'"
+#  Stop-Process -Id <PROCESS_ID> -Force
